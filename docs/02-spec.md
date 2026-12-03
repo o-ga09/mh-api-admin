@@ -9,7 +9,7 @@
       │ HTTPS（Google ログイン）
       ▼
 [Next.js 16.5 on Vercel（非公開）= UI]
-      │  API Route 相当の Go 関数（[ADR-0006](adr/0006-db-access-via-go-gorm-functions.md)。Vercel での実行形態は実装前に確認）
+      │  Go Route Handlers（`app/api/admin/**/route.go`。[ADR-0006](adr/0006-db-access-via-go-gorm-functions.md)。実験機能。Vercel 上での動作は実装前に確認）
       ├──► Cloudflare Tunnel + Access（サービストークン）──► クラスタ内 MySQL（MH-API の本番 DB）… データ管理・抽出結果の登録
       │        ※ Vercel の関数から MySQL（TCP）へ直接つなげるかは未確認（実装前チェックリスト）
       ├──► Cloudflare R2                      … 元画像・動画、画像素材
@@ -18,7 +18,7 @@
       └──► k3s クラスタ上の mh-api の Pod / Deployment 状態 … ヘルス（稼働基盤。取得方法は実装前に確認）
 ```
 
-- 構成は「Next.js = UI、DB アクセス = Go（GORM）の関数」（[ADR-0006](adr/0006-db-access-via-go-gorm-functions.md)）。Vercel の Go ランタイムの実行形態・実行時間・接続管理は未確認で、実装前に公式ドキュメントで確認する（[実装前チェックリスト](03-pre-implementation-checklist.md)）
+- 構成は「Next.js = UI、DB アクセス = Go（GORM）の関数」（[ADR-0006](adr/0006-db-access-via-go-gorm-functions.md)）。`route.go` は Next.js 16.5 の実験機能で、Vercel 上での動作・実行時間・接続管理は未確認。実装前に公式ドキュメントで確認する（[実装前チェックリスト](03-pre-implementation-checklist.md)）
 - DB・R2・Vertex AI へのアクセスはすべてサーバー側（Go の関数、または Next.js のサーバー処理）で行い、ブラウザからは行わない
 - 認証の検証は各サーバー処理の入口で行う（画面の出し分けだけに頼らない）
 

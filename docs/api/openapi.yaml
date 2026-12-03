@@ -3,22 +3,27 @@ info:
   title: MH-API 管理画面 API
   version: 0.1.0
   description: |
-    管理画面（Next.js）から MH-API の MySQL を読み書きするための Go + GORM の API（`api/`）。
+    管理画面（Next.js）から MH-API の MySQL を読み書きするための Go + GORM の API。Next.js の Go Route Handlers（`app/api/admin/**/route.go`、実験機能）として動き、同じハンドラを単体サーバー（`cmd/server`）でも動かせる。
     ADR-0003 / ADR-0006 に従う。Next.js が UI、DB アクセスはこの API。
 
     ## 認証
     Next.js が Google ログインで検証した結果を、共有シークレットで署名して渡す。
-    `/healthz` 以外のすべてのエンドポイントで、次の 4 ヘッダーが必要。
+    `/healthz`（`cmd/server` のみ）以外のすべてのエンドポイントで、次の 4 ヘッダーが必要。
 
     | ヘッダー | 内容 |
     |---|---|
     | `X-Admin-Sub` | Google の `sub` |
     | `X-Admin-Email` | 検証済みのメールアドレス |
     | `X-Admin-Timestamp` | 署名時刻（UNIX 秒）。サーバー時刻との差が `AUTH_MAX_SKEW`（既定 5 分）を超えると拒否 |
-    | `X-Admin-Signature` | `hex(HMAC-SHA256(AUTH_SHARED_SECRET, "v1\n{ts}\n{sub}\n{email}\n{METHOD}\n{request-target}"))`。`request-target` はパスとクエリ（例 `/v1/admin/audit?page=2`） |
+    | `X-Admin-Signature` | `hex(HMAC-SHA256(AUTH_SHARED_SECRET, "v1\n{ts}\n{sub}\n{email}\n{METHOD}\n{canonical-target}"))` |
+
+    `canonical-target` は、パス（デコード済み）に、キー昇順に並べたクエリ（同じキーは出現順）を `?k=v&k=v` とつないだもの。キーと値は、非予約文字（`A-Z a-z 0-9 - _ . ~`）以外の全バイトを `%XX`（16 進は大文字、UTF-8）にエンコードする（空白は `%20`）。例: `/api/admin/audit?actor=a%20b&from=2020-01-01T00%3A00%3A00Z`。Next.js はクエリを再エンコードして Go に渡すため、受け取った文字列ではなくこの正規形で署名する（エンコードの違いは影響しない）。
 
     署名が正しくても、メールアドレスまたは sub が許可リスト（`ALLOWED_EMAILS` / `ALLOWED_SUBS`）になければ 403。
     署名が不正・期限切れ・ヘッダー欠落は 401。本文は署名に含めない。
+
+    ## 入力エラー
+    リクエストの束縛（Echo の `c.Bind`）で型が合わない（`page=abc`、不正な JSON、数字でない `{id}` など）と 400、検証（validator）で値が範囲外（`pageSize=101`、`operation=drop`、`values` がない、`{id}` が 0 など）と 422（`error.fields` に項目名）。本文を送るリクエストは `Content-Type: application/json` が必要。本文は 1 MiB まで（超過は 413）。全応答に `X-Request-Id` が付き、エラー本文の `requestId` にも入る。
 
     ## 値の表現
     項目名（`values` のキー）は API 上の名前。MH-API の列名の誤字は API では直している
@@ -31,8 +36,10 @@ info:
   contact:
     name: o-ga09
 servers:
+  - url: http://localhost:3000
+    description: "Next.js（next dev / next start）の route.go。パスは `/api/admin` 配下"
   - url: http://localhost:8080
-    description: ローカル / クラスタ内の単体サーバー
+    description: "単体サーバー（cmd/server）。パスは同じ（`/api/admin` 配下）"
 security:
   - adminSignature: []
 tags:
@@ -52,7 +59,7 @@ paths:
           content:
             application/json:
               schema: { type: object, properties: { status: { type: string, example: ok } } }
-  /v1/admin/health:
+  /api/admin/health:
     get:
       tags: [health]
       summary: 自身の DB 接続可否（読み取り用接続の SELECT 1）
@@ -67,7 +74,7 @@ paths:
                   db: { $ref: "#/components/schemas/HealthResult" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
-  /v1/admin/resources:
+  /api/admin/resources:
     get:
       tags: [data]
       summary: 管理できるデータ種別と項目の定義（フォーム生成用）
@@ -84,9 +91,9 @@ paths:
                     items: { $ref: "#/components/schemas/Resource" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
-  /v1/admin/data/{resource}:
+  /api/admin/data/{type}:
     parameters:
-      - $ref: "#/components/parameters/resource"
+      - $ref: "#/components/parameters/type"
     get:
       tags: [data]
       summary: 一覧（ページング・検索・フィルタ）
@@ -138,9 +145,9 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
-  /v1/admin/data/{resource}/{id}:
+  /api/admin/data/{type}/{id}:
     parameters:
-      - $ref: "#/components/parameters/resource"
+      - $ref: "#/components/parameters/type"
       - $ref: "#/components/parameters/id"
     get:
       tags: [data]
@@ -185,7 +192,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-  /v1/admin/staging:
+  /api/admin/staging:
     get:
       tags: [staging]
       summary: ステージング（抽出結果の候補）の一覧
@@ -222,7 +229,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
-  /v1/admin/staging/{id}:
+  /api/admin/staging/{id}:
     parameters:
       - $ref: "#/components/parameters/id"
     get:
@@ -237,7 +244,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-  /v1/admin/staging/{id}/approve:
+  /api/admin/staging/{id}/approve:
     parameters:
       - $ref: "#/components/parameters/id"
     post:
@@ -258,7 +265,7 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
-  /v1/admin/staging/{id}/reject:
+  /api/admin/staging/{id}/reject:
     parameters:
       - $ref: "#/components/parameters/id"
     post:
@@ -283,7 +290,7 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
-  /v1/admin/audit:
+  /api/admin/audit:
     get:
       tags: [audit]
       summary: 監査ログの一覧（新しい順）
@@ -338,8 +345,8 @@ components:
       name: X-Admin-Signature
       description: 説明の「認証」を参照（`X-Admin-Sub` / `X-Admin-Email` / `X-Admin-Timestamp` も必須）
   parameters:
-    resource:
-      name: resource
+    type:
+      name: type
       in: path
       required: true
       description: データ種別（テーブル名）
@@ -364,7 +371,7 @@ components:
               values:
                 type: object
                 additionalProperties: true
-                description: 項目名 → 値。項目は `/v1/admin/resources` を参照
+                description: 項目名 → 値。項目は `/api/admin/resources` を参照
           example:
             values: { monster_id: m1, name: リオレウス, name_en: Rathalos }
   responses:
