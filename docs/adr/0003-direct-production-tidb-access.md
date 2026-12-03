@@ -27,12 +27,14 @@ decision-makers: o-ga09
 
 Chosen option: "本番 TiDB に直結し、Read 用と Write 用の接続を分ける", because 本体を変更せずに済み、通常の閲覧操作では書き込み権限を持たない接続だけを使うことで事故の範囲を狭められるから。
 
-- Read 用: SELECT のみの DB ユーザー。一覧・詳細・ヘルスの疎通確認で使う
-- Write 用: 必要なテーブルへの INSERT / UPDATE（物理削除を行う場合のみ DELETE）の権限を持つ DB ユーザー。確認操作（差分の確認後）の書き込み処理でだけ使う
+- Read 用: SELECT のみの DB ユーザー。通常はこちらだけで動き、一覧・詳細・ヘルスの疎通確認で使う
+- Write 用: 必要なテーブルへの INSERT / UPDATE（物理削除を行う場合のみ DELETE）の権限を持つ別の DB ユーザー。書き込み時（差分の確認後の確定操作）にだけ使う
+- 管理画面専用のステージング用スキーマ（[ADR-0004](0004-vertex-ai-extraction-with-staging.md)）への書き込みも、Write 用ユーザーに権限を与えて行う
 - DDL 権限は持たせない（スキーマ変更は MH-API 側のマイグレーション）
 - 書き込みはトランザクションにまとめ、論理削除（`deleted_at`）を基本とする
 - ORM / DB クライアントは未決（[99-open-questions.md](../99-open-questions.md) Q5）。TiDB は MySQL 互換のため MySQL ドライバを使う前提
-- TiDB 側で権限を実際に分けられるか、バックアップ・復元手段は未決（Q6, Q8）
+- バックアップ・復元手段は未決（Q8）
+- Read / Write の接続分離は、DB ユーザーを2つに分ける方式で決定した（オーナー承認 2026-12-03。[99-open-questions.md](../99-open-questions.md) Q6 を解決済みへ移動）。TiDB での権限付与（GRANT）の手順は実装時に決める
 
 ### Consequences
 

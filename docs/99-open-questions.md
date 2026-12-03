@@ -9,9 +9,7 @@
 | Q1 | 動画のフレーム抽出方式 | (a) ブラウザ側で `<video>` + canvas により手動で切り出す / (b) サーバー側で ffmpeg により一定間隔で自動抽出（Vercel の実行時間・容量制限に注意。別ワーカーが必要になる可能性）/ (c) Vertex AI（Gemini）に動画をそのまま渡す。コスト・精度・実装量で比較する | F3-6, [ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md) |
 | Q2 | ヘルス通知手段 | Slack / メール / Discord / 画面表示のみ。通知する条件（連続失敗回数、応答時間のしきい値）と、定期実行の方法（Vercel Cron、Cloud Scheduler、外部監視）も未決 | F2-6 |
 | Q3 | 書き込みの監査ログ | 取るか、取るなら保存先（本番 TiDB に監査テーブルを足すか、別の保存先か）と粒度（差分まで残すか）。本番 DB にテーブルを足す場合は MH-API 側のマイグレーションが要る | F1, 非機能「監査」 |
-| Q4 | ステージング承認の要否 | **推奨は挟む**。抽出結果をステージング領域に置き、確認・承認後に本番へ反映する。ステージングの置き場（別スキーマ、別テーブル、別 DB）と、手入力の CRUD にも適用するかが未決 | F3-4, [ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md) |
 | Q5 | ORM / DB クライアントの選定 | Drizzle / Prisma / Kysely / `mysql2` 直接など。TiDB（MySQL 互換）との相性、Vercel（サーバーレス）での接続管理、既存スキーマからの型生成（introspection）を比べる | [ADR-0003](adr/0003-direct-production-tidb-access.md) |
-| Q6 | Read / Write 接続の分離方法 | DB ユーザーを読み取り専用と書き込み用に分けるか、書き込みは確認操作の直前だけ別接続にするか。TiDB 側で権限を絞れるか | [ADR-0003](adr/0003-direct-production-tidb-access.md) |
 | Q7 | 本番スキーマと migration の差分 | 調べたのは MH-API の `db/migrations` のみ。本番の実スキーマ（`weapon` の列名の綴り `rarerity` / `shapness`、`part.decription`、`weakness.aprt_id` などの誤字の扱いを含む）を確認し、管理画面での表示名を決める | F1 |
 | Q8 | 本番 TiDB のバックアップ・復元手段 | 書き込み事故に備える。TiDB Cloud のバックアップ機能の利用可否と、復元手順 | 非機能「データ保護」 |
 | Q9 | ヘルス取得対象の詳細 | Cloud Run は現状 `stg-` 名のサービスが Terraform にある。本番サービス名と、状態の取得方法（Cloud Run Admin API / Cloud Monitoring）、必要な IAM 権限 | F2-4, F2-5 |
@@ -24,4 +22,7 @@
 
 ## 解決済み
 
-（まだなし）
+| # | 論点 | 決定 | 関連 |
+|---|---|---|---|
+| Q4 | ステージング承認の要否 | **挟む**（オーナー承認 2026-12-03）。画像・動画の抽出結果は、確認・承認してから本番に反映する。ステージングの置き場は、同じ TiDB クラスタ内の管理画面専用の別スキーマ。手入力の CRUD には承認フローを設けず、確認ダイアログのみ | F3-4, [ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md) |
+| Q6 | Read / Write 接続の分離方法 | **DB ユーザーを読み取り専用と書き込み用に分ける**（オーナー承認 2026-12-03）。通常は読み取り専用で動き、書き込み時だけ書き込み用を使う | F1, [ADR-0003](adr/0003-direct-production-tidb-access.md) |
