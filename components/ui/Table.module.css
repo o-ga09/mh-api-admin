@@ -1,0 +1,24 @@
+.wrap { overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; font-size: var(--text-xs); }
+.table th {
+  text-align: left;
+  font-size: var(--text-4xs);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--tracking-wide);
+  color: var(--color-text-muted);
+  background: var(--color-main-50);
+  padding: 0.55rem 0.9rem;
+  border-bottom: 1px solid var(--color-border);
+  white-space: nowrap;
+  position: sticky;
+  top: 0;
+}
+.table td { padding: 0.6rem 0.9rem; border-bottom: 1px solid var(--color-border); vertical-align: middle; }
+.table tbody tr:last-child td { border-bottom: none; }
+.table tbody tr:hover td { background: var(--color-main-50); }
+.right { text-align: right !important; }
+.num { font-variant-numeric: tabular-nums; }
+.dim td { opacity: 0.7; }
+.rowLink { font-weight: var(--font-weight-bold); color: var(--color-main-body); }
+.rowLink:hover { color: var(--color-link-text); }
+.compact th, .compact td { padding-top: 0.4rem; padding-bottom: 0.4rem; }
