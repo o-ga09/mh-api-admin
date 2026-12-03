@@ -19,8 +19,8 @@
 
 | # | タイトル | status | date |
 |---|---|---|---|
-| [0001](0001-nextjs-16-5-on-vercel-private.md) | Next.js 16.5 で作り、Vercel に非公開運用でデプロイする | proposed | 2026-12-03 |
-| [0002](0002-google-login-allowlist.md) | Google ログインとオーナー本人のみの許可リストで認証する | proposed | 2026-12-03 |
-| [0003](0003-direct-production-tidb-access.md) | 本番 TiDB に直結し、Read / Write の接続を分ける案を取る | proposed | 2026-12-03 |
-| [0004](0004-vertex-ai-extraction-with-staging.md) | Vertex AI でゲーム画像・動画からデータを抽出し、ステージング承認を挟む | proposed | 2026-12-03 |
-| [0005](0005-store-source-media-in-r2.md) | 抽出元の画像・動画は Cloudflare R2 に保管する | proposed | 2026-12-03 |
+| [0001](0001-nextjs-16-5-on-vercel-private.md) | Next.js 16.5 で作り、Vercel に非公開運用でデプロイする | accepted | 2026-12-03 |
+| [0002](0002-google-login-allowlist.md) | Google ログインとオーナー本人のみの許可リストで認証する | accepted | 2026-12-03 |
+| [0003](0003-direct-production-tidb-access.md) | 本番 TiDB に直結し、Read / Write の接続を分ける案を取る | accepted | 2026-12-03 |
+| [0004](0004-vertex-ai-extraction-with-staging.md) | Vertex AI でゲーム画像・動画からデータを抽出し、ステージング承認を挟む | accepted | 2026-12-03 |
+| [0005](0005-store-source-media-in-r2.md) | 抽出元の画像・動画は Cloudflare R2 に保管する | accepted | 2026-12-03 |
