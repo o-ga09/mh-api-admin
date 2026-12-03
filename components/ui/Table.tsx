@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cx } from "@/lib/cx";
+import { VisuallyHidden } from "./Layout";
 import styles from "./Table.module.css";
 
 export interface Column<T> {
@@ -26,7 +27,7 @@ export function DataTable<T>({ columns, rows, rowKey, caption, compact, isDim }:
   return (
     <div className={styles.wrap}>
       <table className={cx(styles.table, compact && styles.compact)}>
-        <caption className="sr-only">{caption}</caption>
+        <caption><VisuallyHidden>{caption}</VisuallyHidden></caption>
         <thead>
           <tr>
             {columns.map((c) => (

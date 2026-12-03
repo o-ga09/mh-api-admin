@@ -2,6 +2,9 @@ import Link from "next/link";
 import { HealthCard } from "@/components/health/HealthCard";
 import { ButtonLink } from "@/components/ui/Button";
 import { Card, CardHeader } from "@/components/ui/Card";
+import { Grid, Stack, Text } from "@/components/ui/Layout";
+import { SectionTitle } from "@/components/ui/PageHeader";
+import { StatTile } from "@/components/ui/StatTile";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/Status";
 import { EmptyState, Notice } from "@/components/ui/States";
@@ -22,7 +25,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const jobs = mock === "empty" ? [] : data.recentJobs;
 
   return (
-    <div className="stack-lg">
+    <Stack gap="lg">
       <PageHeader eyebrow="DASHBOARD" emoji="📊" title="ダッシュボード" description="MH-API の稼働状態と、抽出・承認の進み具合をひと目で確認します。" actions={<ButtonLink variant="secondary" size="sm" href="/health">ヘルス詳細</ButtonLink>} />
 
       {abnormal.length ? (
@@ -33,16 +36,16 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         <Notice tone="success" title="すべての項目が正常です" />
       )}
 
-      <section aria-labelledby="health-h" className="stack">
-        <h2 id="health-h" style={{ fontSize: "var(--text-md)" }}>ヘルス概要</h2>
-        <div className="grid-cards">
+      <Stack as="section" aria-labelledby="health-h">
+        <SectionTitle id="health-h">ヘルス概要</SectionTitle>
+        <Grid>
           {data.checks.map((c) => (
             <HealthCard key={c.key} check={c} />
           ))}
-        </div>
-      </section>
+        </Grid>
+      </Stack>
 
-      <div className="grid-2">
+      <Grid variant="two">
         <Card flush>
           <CardHeader title="直近の抽出ジョブ" description="最新 5 件" actions={<ButtonLink variant="small" size="sm" href="/extract/jobs">すべて見る</ButtonLink>} />
           {jobs.length === 0 ? (
@@ -64,21 +67,11 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           )}
         </Card>
 
-        <div className="stack">
-          <div className="grid-cards" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
-            <Card interactive>
-              <Link href="/staging" style={{ color: "inherit", textDecoration: "none" }}>
-                <p className="muted" style={{ fontSize: "var(--text-4xs)", fontWeight: 700 }}>承認待ち</p>
-                <p style={{ fontSize: "var(--text-3xl)", fontWeight: 700, lineHeight: 1.2 }}>{mock === "empty" ? 0 : data.pendingApprovals}<span className="muted" style={{ fontSize: "var(--text-xs)", marginLeft: 4 }}>件</span></p>
-              </Link>
-            </Card>
-            <Card interactive>
-              <Link href="/extract/jobs" style={{ color: "inherit", textDecoration: "none" }}>
-                <p className="muted" style={{ fontSize: "var(--text-4xs)", fontWeight: 700 }}>失敗したジョブ</p>
-                <p style={{ fontSize: "var(--text-3xl)", fontWeight: 700, lineHeight: 1.2 }}>{mock === "empty" ? 0 : data.failedJobs}<span className="muted" style={{ fontSize: "var(--text-xs)", marginLeft: 4 }}>件</span></p>
-              </Link>
-            </Card>
-          </div>
+        <Stack>
+          <Grid variant="pair">
+            <StatTile label="承認待ち" value={mock === "empty" ? 0 : data.pendingApprovals} unit="件" href="/staging" />
+            <StatTile label="失敗したジョブ" value={mock === "empty" ? 0 : data.failedJobs} unit="件" href="/extract/jobs" />
+          </Grid>
           <Card flush>
             <CardHeader title="最近の書き込み" description="監査ログの最新 4 件" actions={<ButtonLink variant="small" size="sm" href="/audit">監査ログ</ButtonLink>} />
             <DataTable
@@ -89,12 +82,12 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
               columns={[
                 { key: "at", header: "日時", cell: (a) => formatDateTime(a.at) },
                 { key: "op", header: "操作", cell: (a) => OP[a.operation] },
-                { key: "tgt", header: "対象", cell: (a) => <span className="mono">{getTableDef(a.table)?.label} / {a.primaryKey}</span> },
+                { key: "tgt", header: "対象", cell: (a) => <Text mono>{getTableDef(a.table)?.label} / {a.primaryKey}</Text> },
               ]}
             />
           </Card>
-        </div>
-      </div>
-    </div>
+        </Stack>
+      </Grid>
+    </Stack>
   );
 }

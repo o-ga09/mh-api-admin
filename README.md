@@ -11,7 +11,7 @@ npm install
 npm run dev          # http://localhost:3000
 npm run lint
 npm run build
-node scripts/check-contrast.mjs        # 3 パレット × ライト/ダークの文字コントラスト(WCAG AA 4.5:1)を検証
+node scripts/check-contrast.mjs        # ライト/ダークの文字コントラスト(WCAG AA 4.5:1)を検証
 node scripts/screenshots.mjs           # dev サーバー(-p 3100)を起動した状態で docs/screenshots/ に出力
 ```
 
@@ -27,10 +27,16 @@ node scripts/screenshots.mjs           # dev サーバー(-p 3100)を起動し�
 | `components/layout` | アプリシェル、サイドメニュー、配色・テーマ切替 |
 | `lib/data` | **データ取得の唯一の入口**。いまはモック。Go + GORM の API に差し替えるときはここだけを変える |
 
-## 配色（トークンの差し替えのみで切替）
+## 配色
 
-`<html data-palette="a|b|c" data-theme="light|dark">` で切り替える。選択はサイドメニュー下部の UI から行い、`localStorage` に保存する（初期値は A、テーマは OS 設定）。
+配色は A（ニュートラル + ブルー系アクセント）に確定。`<html data-theme="light|dark">` で切り替え、選択はサイドメニュー下部の UI から行って `localStorage` に保存する（初期値は OS 設定）。
 
-- A: ニュートラル + ブルー（既定） / B: ニュートラル + ティール〜グリーン / C: グラファイト + アンバー
 - 色は必ず `styles/tokens/colors.css` の CSS 変数経由で参照する（コンポーネントに色の直値を書かない）
-- ステータス色（正常=緑 / 警告=アンバー / 異常=赤 / 情報=青）はパレット共通。色だけに頼らず、アイコンとラベルを併記する
+- ステータス色（正常=緑 / 警告=アンバー / 異常=赤）は色だけに頼らず、アイコンとラベルを併記する
+
+## コーディング方針（スタイリング）
+
+- スタイルは **デザイントークン CSS（`styles/tokens/*.css`）+ CSS Modules**。**Tailwind は使わない**
+- スタイルは CSS Modules（`*.module.css`）に置く。グローバル CSS は `styles/` のトークンとリセット程度に留める
+- **`page.tsx`（と `loading.tsx` / `error.tsx`）には `className` も `style` も書かない。** 余白・並び・文字の補助色は `components/ui/Layout` の `Stack` / `Cluster` / `Grid` / `Text` を使い、画面固有の見た目は `components/` の部品に切り出して、その CSS Module に書く
+- 値は `--space-*` / `--text-*` / `--radius-*` / `--color-*` などのトークンで指定し、直値を避ける（角丸・影・タイポグラフィ・モーションはデザインシステムのまま）

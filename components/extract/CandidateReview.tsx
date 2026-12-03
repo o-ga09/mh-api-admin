@@ -56,7 +56,7 @@ export function CandidateReview({ item, fields, nameKey }: Props) {
           );
         })}
       </div>
-      {saved ? <div style={{ marginTop: "0.75rem" }}><Notice tone="success">修正を保存しました（モック）。</Notice></div> : null}
+      {saved ? <div className={styles.saved}><Notice tone="success">修正を保存しました（モック）。</Notice></div> : null}
       <div className={styles.actions}>
         <Button variant="secondary" size="sm" leadingIcon={<Save size={14} />} disabled={decided} onClick={() => setSaved(true)}>修正を保存</Button>
         <Button variant="brand" size="sm" leadingIcon={<Check size={14} />} disabled={decided || missing.length > 0} onClick={() => setDialog("approve")}>承認</Button>

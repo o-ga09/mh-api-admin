@@ -8,6 +8,7 @@ import { DataTable } from "@/components/ui/Table";
 import { applyMockState, getHealthDetail } from "@/lib/data";
 import { formatDateTime, formatMs } from "@/lib/format";
 import { healthKind } from "@/lib/status";
+import { Grid, Stack, Text } from "@/components/ui/Layout";
 
 export const metadata = { title: "ヘルス" };
 
@@ -19,21 +20,21 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
   const peak = Math.max(...apiHistory.map((s) => s.responseMs ?? 0));
 
   return (
-    <div className="stack-lg">
+    <Stack gap="lg">
       <PageHeader eyebrow="HEALTH" emoji="🩺" title="ヘルス" description="Vercel Cron が 5 分間隔で取得した結果です。異常は画面表示のみで、通知は行いません。判定は 正常 / 異常 の 2 段階です。" />
 
       {failing.length ? <Notice tone="danger" title="異常な Deployment があります">{failing.map((d) => `${d.name}: ${d.note ?? "Ready ではありません"}`).join(" / ")}</Notice> : null}
 
-      <div className="grid-cards">
+      <Grid>
         {checks.map((c) => <HealthCard key={c.key} check={c} />)}
-      </div>
+      </Grid>
 
       <Card>
         <CardHeader title="API の応答時間" description={`api.mh-api.com /v1/health ・ 直近 48 時間（2 時間ごと）。現在 ${formatMs(last.responseMs)}、最大 ${formatMs(peak)}`} />
         <LineChart samples={apiHistory} label={`API の応答時間の推移（ミリ秒）。現在 ${last.responseMs} ミリ秒、期間内の最大 ${peak} ミリ秒`} />
       </Card>
 
-      <div className="grid-2">
+      <Grid variant="two">
         <Card flush>
           <CardHeader title="Deployment" description="namespace: mh-api" />
           <DataTable
@@ -42,10 +43,10 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
             rows={deployments}
             rowKey={(d) => d.name}
             columns={[
-              { key: "n", header: "名前", cell: (d) => <span className="mono" style={{ whiteSpace: "nowrap" }}>{d.name}</span> },
-              { key: "r", header: "Ready", cell: (d) => <span style={{ whiteSpace: "nowrap" }}>{d.ready} / {d.desired}</span> },
+              { key: "n", header: "名前", cell: (d) => <Text mono nowrap>{d.name}</Text> },
+              { key: "r", header: "Ready", cell: (d) => <Text nowrap>{d.ready} / {d.desired}</Text> },
               { key: "s", header: "状態", cell: (d) => <StatusBadge status={healthKind(d.status)} /> },
-              { key: "note", header: "備考", cell: (d) => d.note ?? <span className="muted">—</span> },
+              { key: "note", header: "備考", cell: (d) => d.note ?? <Text tone="muted">—</Text> },
             ]}
           />
         </Card>
@@ -57,7 +58,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
             rows={pods}
             rowKey={(p) => p.name}
             columns={[
-              { key: "n", header: "名前", cell: (p) => <span className="mono">{p.name}</span> },
+              { key: "n", header: "名前", cell: (p) => <Text mono>{p.name}</Text> },
               { key: "ph", header: "Phase", cell: (p) => p.phase },
               { key: "rd", header: "Ready", cell: (p) => p.ready },
               { key: "rs", header: "再起動", align: "right", numeric: true, cell: (p) => p.restarts },
@@ -65,7 +66,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
             ]}
           />
         </Card>
-      </div>
+      </Grid>
 
       <Card flush>
         <CardHeader title="取得履歴" description="直近の取得結果（新しい順）" />
@@ -82,6 +83,6 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
           ]}
         />
       </Card>
-    </div>
+    </Stack>
   );
 }

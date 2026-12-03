@@ -1,13 +1,12 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { RecordForm } from "@/components/data/RecordForm";
+import { RelatedTables } from "@/components/data/RelatedTables";
+import { Stack, Text } from "@/components/ui/Layout";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { EmptyState } from "@/components/ui/States";
-import { DataTable, type Column } from "@/components/ui/Table";
 import { Tabs } from "@/components/ui/Tabs";
-import { getRecord, getTableDef, isTableKey, listRelated, type DataRecord } from "@/lib/data";
+import { getRecord, getTableDef, isTableKey, listRelated } from "@/lib/data";
 import { formatFullDateTime } from "@/lib/format";
 
 export const metadata = { title: "データ編集" };
@@ -27,12 +26,12 @@ export default async function RecordPage({ params }: { params: Promise<{ table: 
   );
 
   return (
-    <div className="stack-lg">
+    <Stack gap="lg">
       <PageHeader
         eyebrow={`${table.toUpperCase()} #${record.id}`}
         emoji={def.emoji}
         title={title}
-        description={<>業務 ID: <span className="mono">{businessId}</span> ・ 作成 {formatFullDateTime(record.createdAt)} ・ 更新 {formatFullDateTime(record.updatedAt)}</>}
+        description={<>業務 ID: <Text mono>{businessId}</Text> ・ 作成 {formatFullDateTime(record.createdAt)} ・ 更新 {formatFullDateTime(record.updatedAt)}</>}
         breadcrumbs={[{ label: "データ管理", href: "/data" }, { label: def.label, href: `/data/${table}` }, { label: title }]}
         actions={record.deletedAt ? <Badge tone="neutral">削除済 {formatFullDateTime(record.deletedAt)}</Badge> : undefined}
       />
@@ -45,35 +44,12 @@ export default async function RecordPage({ params }: { params: Promise<{ table: 
                   id: "related",
                   label: "関連データ",
                   count: related.reduce((n, r) => n + r.rows.length, 0),
-                  content: (
-                    <div className="stack-lg">
-                      {related.map(({ rel, def: childDef, rows }) => (
-                        <section key={rel.table} className="stack" style={{ gap: "0.5rem" }}>
-                          <h3 style={{ fontSize: "var(--text-sm)" }}>{rel.label}<span className="muted mono" style={{ fontWeight: 400 }}> {rel.table}</span></h3>
-                          {rows.length === 0 ? (
-                            <EmptyState emoji="🔗" title={`${rel.label}はありません`} />
-                          ) : (
-                            <DataTable
-                              caption={rel.label}
-                              compact
-                              rows={rows}
-                              rowKey={(r) => r.id}
-                              columns={childDef.fields.filter((f) => f.list && f.key !== rel.fk).map<Column<DataRecord>>((f, i) => ({
-                                key: f.key,
-                                header: f.label,
-                                cell: (r) => (i === 0 ? <Link href={`/data/${rel.table}/${r.id}`}>{String(r.values[f.key] ?? "—")}</Link> : String(r.values[f.key] ?? "—")),
-                              }))}
-                            />
-                          )}
-                        </section>
-                      ))}
-                    </div>
-                  ),
+                  content: <RelatedTables groups={related} />,
                 }]
               : []),
           ]}
         />
       </Card>
-    </div>
+    </Stack>
   );
 }

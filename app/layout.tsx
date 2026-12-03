@@ -17,8 +17,8 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    // data-palette / data-theme は描画前のスクリプトが設定するため、サーバー出力との差を許容する
-    <html lang="ja" data-palette="a" data-theme="light" suppressHydrationWarning>
+    // data-theme は描画前のスクリプトが設定するため、サーバー出力との差を許容する
+    <html lang="ja" data-theme="light" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>

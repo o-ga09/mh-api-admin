@@ -42,3 +42,14 @@ export function PageHeader({ title, eyebrow, emoji, description, breadcrumbs, ac
     </header>
   );
 }
+
+/** 画面内の見出し。level 2 はセクション、3 は小見出し（hint は等幅の補足） */
+export function SectionTitle({ id, level = 2, hint, children }: { id?: string; level?: 2 | 3; hint?: string; children: ReactNode }) {
+  const Tag = level === 2 ? "h2" : "h3";
+  return (
+    <Tag id={id} className={level === 2 ? styles.section : styles.subsection}>
+      {children}
+      {hint ? <span className={styles.subHint}> {hint}</span> : null}
+    </Tag>
+  );
+}

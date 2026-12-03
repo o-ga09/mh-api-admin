@@ -13,6 +13,7 @@ import type { StagingItem, StagingStatus } from "@/lib/data/types";
 import { formatDateTime } from "@/lib/format";
 import { STAGING_STATUS, VALIDATION } from "@/lib/status";
 import styles from "./StagingTable.module.css";
+import { Text, VisuallyHidden } from "@/components/ui/Layout";
 
 type Row = StagingItem & { tableLabel: string };
 type Action = "approved" | "rejected" | "registered";
@@ -56,7 +57,7 @@ export function StagingTable({ initial }: { initial: Row[] }) {
         <Button variant="danger" size="sm" leadingIcon={<X size={14} />} disabled={selected.size === 0} onClick={() => ask("rejected", [...selected])}>選択を却下</Button>
         <span className={styles.sel} aria-live="polite">{selected.size} 件選択中</span>
       </div>
-      {done ? <div style={{ padding: "var(--space-4) var(--space-5) 0" }}><Notice tone="success">{done}</Notice></div> : null}
+      {done ? <div className={styles.done}><Notice tone="success">{done}</Notice></div> : null}
       {visible.length === 0 ? (
         <EmptyState emoji="✅" title="承認待ちはありません">抽出結果が届くと、ここに並びます。</EmptyState>
       ) : (
@@ -65,13 +66,13 @@ export function StagingTable({ initial }: { initial: Row[] }) {
           rows={visible}
           rowKey={(r) => r.id}
           columns={[
-            { key: "sel", width: "2.5rem", header: <span className="sr-only">選択</span>, cell: (r) => (r.status === "pending" && !blocked(r) ? <Checkbox aria-label={`${r.label} を選択`} checked={selected.has(r.id)} onChange={() => toggle(r.id)} /> : null) },
-            { key: "item", header: "候補", cell: (r) => (<><Link href={`/extract/jobs/${r.jobId}`} style={{ fontWeight: 700 }}>{r.label}</Link><div className="muted" style={{ fontSize: "var(--text-4xs)" }}>{r.tableLabel} ・ <span className="mono">{r.jobId}</span></div></>) },
+            { key: "sel", width: "2.5rem", header: <VisuallyHidden>選択</VisuallyHidden>, cell: (r) => (r.status === "pending" && !blocked(r) ? <Checkbox aria-label={`${r.label} を選択`} checked={selected.has(r.id)} onChange={() => toggle(r.id)} /> : null) },
+            { key: "item", header: "候補", cell: (r) => (<><Link href={`/extract/jobs/${r.jobId}`}><Text bold>{r.label}</Text></Link><div className={styles.sub}>{r.tableLabel} ・ <Text mono>{r.jobId}</Text></div></>) },
             { key: "val", header: "検証", cell: (r) => (<><StatusBadge status={VALIDATION[r.validation.level].kind} label={VALIDATION[r.validation.level].label} />{r.validation.messages.length ? <ul className={styles.msgs}>{r.validation.messages.map((m) => <li key={m}>{m}</li>)}</ul> : null}</>) },
             { key: "st", header: "状態", cell: (r) => <StatusBadge status={STAGING_STATUS[r.status].kind} label={STAGING_STATUS[r.status].label} /> },
-            { key: "at", header: "作成", cell: (r) => <span className="muted">{formatDateTime(r.createdAt)}</span> },
+            { key: "at", header: "作成", cell: (r) => <Text tone="muted">{formatDateTime(r.createdAt)}</Text> },
             {
-              key: "act", header: <span className="sr-only">操作</span>, align: "right", cell: (r) => (
+              key: "act", header: <VisuallyHidden>操作</VisuallyHidden>, align: "right", cell: (r) => (
                 <div className={styles.acts}>
                   {r.status === "pending" ? (
                     <>
@@ -97,7 +98,7 @@ export function StagingTable({ initial }: { initial: Row[] }) {
       >
         <ul className={styles.list}>{targets.map((t) => <li key={t.id}>{t.tableLabel}: {t.label}</li>)}</ul>
       </ConfirmDialog>
-      <span className="sr-only">{selectable.length} 件が選択可能</span>
+      <VisuallyHidden>{selectable.length} 件が選択可能</VisuallyHidden>
     </>
   );
 }

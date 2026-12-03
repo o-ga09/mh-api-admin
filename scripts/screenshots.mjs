@@ -5,9 +5,9 @@ const BASE = process.env.BASE ?? "http://localhost:3100";
 const OUT = new URL("../docs/screenshots/", import.meta.url).pathname;
 const browser = await chromium.launch();
 
-async function shot(name, path, { palette = "a", theme = "light", width = 1440, height = 900, full = false, act } = {}) {
+async function shot(name, path, { theme = "light", width = 1440, height = 900, full = false, act } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, colorScheme: theme });
-  await ctx.addInitScript(([p, t]) => localStorage.setItem("mh-admin-prefs", JSON.stringify({ palette: p, theme: t })), [palette, theme]);
+  await ctx.addInitScript((t) => localStorage.setItem("mh-admin-prefs", JSON.stringify({ theme: t })), theme);
   const page = await ctx.newPage();
   await page.goto(BASE + path, { waitUntil: "networkidle" });
   await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
@@ -17,16 +17,14 @@ async function shot(name, path, { palette = "a", theme = "light", width = 1440, 
   console.log("ok", name);
 }
 
-// 3 パターン × ライト/ダーク × 主要 3 画面
-for (const palette of ["a", "b", "c"]) {
-  for (const theme of ["light", "dark"]) {
-    await shot(`${palette}-${theme}-dashboard`, "/", { palette, theme });
-    await shot(`${palette}-${theme}-data-monster`, "/data/monster", { palette, theme });
-    await shot(`${palette}-${theme}-staging`, "/staging", { palette, theme });
-  }
+// ライト/ダーク × 主要 3 画面
+for (const theme of ["light", "dark"]) {
+  await shot(`${theme}-dashboard`, "/", { theme });
+  await shot(`${theme}-data-monster`, "/data/monster", { theme });
+  await shot(`${theme}-staging`, "/staging", { theme });
 }
 
-// その他の画面（パレット A / ライト）
+// その他の画面（ライト）
 await shot("login", "/login");
 await shot("login-denied", "/login?error=denied");
 await shot("health", "/health", { full: true });

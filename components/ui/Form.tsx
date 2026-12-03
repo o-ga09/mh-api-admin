@@ -1,6 +1,7 @@
 import { Search, TriangleAlert } from "lucide-react";
 import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
 import { cx } from "@/lib/cx";
+import { VisuallyHidden } from "./Layout";
 import styles from "./Form.module.css";
 
 type InvalidProp = { invalid?: boolean };
@@ -25,7 +26,7 @@ export function Select({ invalid, className, children, ...rest }: SelectHTMLAttr
 export function SearchInput({ label = "検索", ...rest }: InputHTMLAttributes<HTMLInputElement> & { label?: string }) {
   return (
     <label className={styles.search}>
-      <span className="sr-only">{label}</span>
+      <VisuallyHidden>{label}</VisuallyHidden>
       <span className={styles.searchIcon} aria-hidden="true">
         <Search size={16} />
       </span>

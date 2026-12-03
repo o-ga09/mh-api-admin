@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// styles/tokens/colors.css の 3 パレット × ライト/ダークで、文字色と背景色の組み合わせが WCAG AA（4.5:1）を満たすか検証する。
+// styles/tokens/colors.css の ライト/ダークで、文字色と背景色の組み合わせが WCAG AA（4.5:1）を満たすか検証する。
 // 使い方: node scripts/check-contrast.mjs   （1 組でも下回れば終了コード 1）
 // 非テキストの記号（ステータスのドット等）は 3:1 を基準にする。
 import { readFileSync } from "node:fs";
@@ -15,24 +15,16 @@ for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
   for (const sel of m[1].split(",")) blocks.push({ selector: sel.trim(), vars });
 }
 
-const PALETTES = ["a", "b", "c"];
 const THEMES = ["light", "dark"];
 
-// セレクタが (palette, theme) に適用されるか
-function applies(selector, palette, theme) {
-  const wantsDark = /data-theme="dark"/.test(selector);
-  const pal = selector.match(/data-palette="(\w)"/)?.[1];
-  if (wantsDark && theme !== "dark") return false;
-  if (pal && pal !== palette) return false;
-  return true;
-}
-// 詳細度（属性セレクタ数）→ 宣言順で後勝ち
+// セレクタが theme に適用されるか（:root は常に、[data-theme="dark"] はダークのみ）
+const applies = (selector, theme) => !/data-theme="dark"/.test(selector) || theme === "dark";
 const spec = (s) => (s.match(/\[/g) ?? []).length;
 
-function resolve(palette, theme) {
+function resolve(theme) {
   const applied = blocks
     .map((b, i) => ({ ...b, i, s: spec(b.selector) }))
-    .filter((b) => applies(b.selector, palette, theme))
+    .filter((b) => applies(b.selector, theme))
     .sort((x, y) => x.s - y.s || x.i - y.i);
   const vars = {};
   for (const b of applied) Object.assign(vars, b.vars);
@@ -94,9 +86,9 @@ pairs.push(
 
 let fail = 0;
 let min = Infinity;
-for (const palette of PALETTES) {
+{
   for (const theme of THEMES) {
-    const get = resolve(palette, theme);
+    const get = resolve(theme);
     for (const [fg, bg, need] of pairs) {
       const r = ratio(get(fg), get(bg));
 
@@ -105,10 +97,10 @@ for (const palette of PALETTES) {
       if (!exempt) min = Math.min(min, r);
       if (r < need && !exempt) {
         fail++;
-        console.log(`NG  ${palette}/${theme}  ${fg} on ${bg}  ${get(fg)} / ${get(bg)}  ${r.toFixed(2)} < ${need}`);
+        console.log(`NG  ${theme}  ${fg} on ${bg}  ${get(fg)} / ${get(bg)}  ${r.toFixed(2)} < ${need}`);
       }
     }
   }
 }
-console.log(fail ? `\n${fail} 件が基準未満` : `OK: 3 パレット × ライト/ダークの ${pairs.length} 組すべて基準以上（最小比 ${min.toFixed(2)}）`);
+console.log(fail ? `\n${fail} 件が基準未満` : `OK: ライト/ダークの ${pairs.length} 組すべて基準以上（最小比 ${min.toFixed(2)}）`);
 process.exit(fail ? 1 : 0);
