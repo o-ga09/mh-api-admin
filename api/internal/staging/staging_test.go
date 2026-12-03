@@ -1,0 +1,217 @@
+package staging_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/o-ga09/mh-api-admin/api/internal/audit"
+	"github.com/o-ga09/mh-api-admin/api/internal/model"
+	"github.com/o-ga09/mh-api-admin/api/internal/repository"
+	"github.com/o-ga09/mh-api-admin/api/internal/service"
+	"github.com/o-ga09/mh-api-admin/api/internal/staging"
+	"github.com/o-ga09/mh-api-admin/api/internal/testdb"
+)
+
+func setup(t *testing.T) (*staging.Service, *service.Data, *testdb.Env, context.Context) {
+	t.Helper()
+	env := testdb.New(t)
+	admin := env.Config.DB.AdminName
+	data := &service.Data{Conns: env.Conns, Audit: audit.NewRecorder(admin)}
+	s := &staging.Service{Conns: env.Conns, Repo: repository.Staging{Table: admin + ".staging_item"}, Data: data}
+	ctx := audit.WithActor(context.Background(), audit.Actor{Sub: "sub-owner", Email: "owner@example.com"})
+	return s, data, env, ctx
+}
+
+func submit(t *testing.T, s *staging.Service, ctx context.Context, res, payload string) *model.StagingItem {
+	t.Helper()
+	it := &model.StagingItem{JobID: "job-1", Resource: res, Extracted: payload}
+	if err := s.Submit(ctx, it); err != nil {
+		t.Fatal(err)
+	}
+	return it
+}
+
+func prodCount(env *testdb.Env, table string) int64 {
+	var n int64
+	env.Conns.Read.Table(table).Count(&n)
+	return n
+}
+
+func TestApproveCreatesRowAuditsAndMarksRegistered(t *testing.T) {
+	s, data, env, ctx := setup(t)
+	it := submit(t, s, ctx, "monster", `{"monster_id":"m1","name":"抽出されたモンスター"}`)
+	if it.Status != model.StagingPending || it.ID == 0 {
+		t.Fatalf("submit: %+v", it)
+	}
+	// 承認前は本番に入らない
+	if n := prodCount(env, "monster"); n != 0 {
+		t.Fatalf("staging must not touch production before approval: %d", n)
+	}
+
+	got, err := s.Approve(ctx, it.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != model.StagingRegistered || got.AppliedID == nil || got.ReviewedByEmail == nil || *got.ReviewedByEmail != "owner@example.com" || got.ReviewedAt == nil {
+		t.Fatalf("approved item: %+v", got)
+	}
+	rec, err := data.Get(ctx, "monster", *got.AppliedID, false)
+	if err != nil || rec.Values["name"] != "抽出されたモンスター" {
+		t.Fatalf("applied record: %+v %v", rec, err)
+	}
+	var a model.AuditLog
+	if err := env.Conns.Read.Table(env.Config.DB.AdminName + ".audit_log").Take(&a).Error; err != nil {
+		t.Fatal(err)
+	}
+	if a.Operation != model.OpCreate || a.StagingID == nil || *a.StagingID != it.ID {
+		t.Fatalf("audit: %+v", a)
+	}
+	// 二重承認・承認後の却下は 409
+	if _, err := s.Approve(ctx, it.ID); !errors.Is(err, service.ErrConflict) {
+		t.Fatalf("re-approve: %v", err)
+	}
+	if _, err := s.Reject(ctx, it.ID, "x"); !errors.Is(err, service.ErrConflict) {
+		t.Fatalf("reject after approve: %v", err)
+	}
+	if n := prodCount(env, "monster"); n != 1 {
+		t.Fatalf("monster rows = %d", n)
+	}
+}
+
+func TestApproveUsesCorrectedPayload(t *testing.T) {
+	s, data, _, ctx := setup(t)
+	it := &model.StagingItem{Resource: "monster", Extracted: `{"monster_id":"m1","name":"誤認識"}`}
+	fixed := `{"monster_id":"m1","name":"リオレウス"}`
+	it.Corrected = &fixed
+	if err := s.Submit(ctx, it); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Approve(ctx, it.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, _ := data.Get(ctx, "monster", *got.AppliedID, false)
+	if rec.Values["name"] != "リオレウス" {
+		t.Fatalf("corrected payload must win: %+v", rec.Values)
+	}
+}
+
+func TestApproveInvalidPayloadChangesNothing(t *testing.T) {
+	s, _, env, ctx := setup(t)
+	// 参照先のモンスターがない
+	it := submit(t, s, ctx, "field", `{"field_id":"f1","name":"森","monster_id":"missing"}`)
+	_, err := s.Approve(ctx, it.ID)
+	var ve *service.ValidationError
+	if !errors.As(err, &ve) {
+		t.Fatalf("want validation error, got %v", err)
+	}
+	got, _ := s.Get(ctx, it.ID)
+	if got.Status != model.StagingPending || got.AppliedID != nil {
+		t.Fatalf("failed approval must keep pending: %+v", got)
+	}
+	if prodCount(env, "field") != 0 {
+		t.Fatal("no production row expected")
+	}
+	var n int64
+	env.Conns.Read.Table(env.Config.DB.AdminName + ".audit_log").Count(&n)
+	if n != 0 {
+		t.Fatalf("no audit expected, got %d", n)
+	}
+}
+
+func TestSubmitRecordsValidationErrors(t *testing.T) {
+	s, _, _, ctx := setup(t)
+	it := submit(t, s, ctx, "monster", `{"name":"ID がない"}`)
+	if it.ValidationErrors == nil {
+		t.Fatal("static validation errors should be stored on the candidate")
+	}
+	if err := s.Submit(ctx, &model.StagingItem{Resource: "nope", Extracted: `{}`}); err == nil {
+		t.Error("unknown resource")
+	}
+	if err := s.Submit(ctx, &model.StagingItem{Resource: "monster", Extracted: `[1]`}); err == nil {
+		t.Error("payload must be an object")
+	}
+	if err := s.Submit(ctx, &model.StagingItem{Resource: "monster", Operation: model.OpUpdate, Extracted: `{}`}); err == nil {
+		t.Error("update needs target_id")
+	}
+}
+
+func TestApproveUpdate(t *testing.T) {
+	s, data, _, ctx := setup(t)
+	rec, _ := data.Create(ctx, "monster", map[string]any{"monster_id": "m1", "name": "旧"})
+	it := &model.StagingItem{Resource: "monster", Operation: model.OpUpdate, TargetID: &rec.ID, Extracted: `{"name":"新"}`}
+	if err := s.Submit(ctx, it); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Approve(ctx, it.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := data.Get(ctx, "monster", rec.ID, false)
+	if got.Values["name"] != "新" {
+		t.Fatalf("%+v", got.Values)
+	}
+}
+
+func TestReject(t *testing.T) {
+	s, _, env, ctx := setup(t)
+	it := submit(t, s, ctx, "monster", `{"monster_id":"m1","name":"x"}`)
+	got, err := s.Reject(ctx, it.ID, "誤認識")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != model.StagingRejected || got.RejectReason == nil || *got.RejectReason != "誤認識" {
+		t.Fatalf("%+v", got)
+	}
+	if prodCount(env, "monster") != 0 {
+		t.Fatal("reject must not write production")
+	}
+	if _, err := s.Approve(ctx, it.ID); !errors.Is(err, service.ErrConflict) {
+		t.Fatalf("approve after reject: %v", err)
+	}
+	if _, err := s.Get(ctx, 424242); !errors.Is(err, service.ErrNotFound) {
+		t.Fatalf("get missing: %v", err)
+	}
+}
+
+func TestListFilters(t *testing.T) {
+	s, _, _, ctx := setup(t)
+	a := submit(t, s, ctx, "monster", `{"monster_id":"m1","name":"a"}`)
+	submit(t, s, ctx, "item", `{"item_id":"i1","name":"b"}`)
+	if _, err := s.Approve(ctx, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.List(ctx, repository.StagingQuery{Status: model.StagingPending})
+	if err != nil || p.Total != 1 || p.Items[0].Resource != "item" {
+		t.Fatalf("pending: %+v %v", p, err)
+	}
+	p, _ = s.List(ctx, repository.StagingQuery{Resource: "monster"})
+	if p.Total != 1 {
+		t.Fatalf("by resource: %+v", p)
+	}
+	var be *service.BadRequestError
+	if _, err := s.List(ctx, repository.StagingQuery{Status: "bogus"}); !errors.As(err, &be) {
+		t.Fatalf("bad status: %v", err)
+	}
+}
+
+func TestConcurrentApproveAppliesOnce(t *testing.T) {
+	s, _, env, ctx := setup(t)
+	it := submit(t, s, ctx, "monster", `{"monster_id":"m1","name":"x"}`)
+	const n = 4
+	errs := make(chan error, n)
+	for i := 0; i < n; i++ {
+		go func() { _, err := s.Approve(ctx, it.ID); errs <- err }()
+	}
+	ok := 0
+	for i := 0; i < n; i++ {
+		if err := <-errs; err == nil {
+			ok++
+		} else if !errors.Is(err, service.ErrConflict) {
+			t.Errorf("unexpected error: %v", err)
+		}
+	}
+	if ok != 1 || prodCount(env, "monster") != 1 {
+		t.Fatalf("approved %d times, rows=%d", ok, prodCount(env, "monster"))
+	}
+}
