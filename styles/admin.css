@@ -1,0 +1,37 @@
+/* MH-API Admin — アプリ共通のスタイル。色は styles/tokens/colors.css の変数だけを参照する。 */
+
+html {
+  background: var(--color-page-bg);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  min-height: 100vh;
+  background: var(--color-page-bg);
+  line-height: var(--leading-relaxed);
+  font-size: var(--text-sm);
+}
+
+:root {
+  --card-ring: 0 0 0 1px transparent;
+  --control-height: 2.375rem;
+  --nav-width: 15.5rem;
+}
+[data-theme="dark"] {
+  --card-ring: 0 0 0 1px var(--color-border);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-primary-ink);
+  outline-offset: 2px;
+}
+
+a { color: var(--color-link-text); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,149 @@
+/* ============================================================
+   MH-API Admin — Color tokens
+   TaviNikkiy のライム主体の配色は使わず、管理画面用に定義する（ニュートラル + ブルー系アクセント）。
+   変数名はデザインシステム（tokens/colors.css）を踏襲し、色の値だけを差し替える。
+   コンポーネントは色を必ずこの変数経由で参照する（直値を書かない）。
+
+   切替:  <html data-theme="light|dark">
+   ステータス色（正常=緑 / 警告=アンバー / 異常=赤 / 情報=青）は色だけに頼らず、アイコンとラベルを併記する。
+   テキストのコントラスト（WCAG AA 4.5:1）は scripts/check-contrast.mjs で検証する。
+   ============================================================ */
+
+/* ---------- ライト ---------- */
+:root {
+  color-scheme: light;
+
+  /* surfaces */
+  --color-page-bg: #f5f5f5;
+  --color-main-bg: #ffffff;
+  --color-sheet-bg: #ffffff;
+
+  /* text */
+  --color-main-body: #1a1a1a;
+  --color-main-body-lighter: #444444;
+  --color-text-muted: #5e5e5e;
+  --color-placeholder: #666666;
+
+  /* neutral scale */
+  --color-main-25: #fafafa;
+  --color-main-50: #f8f8f8;
+  --color-main-75: #f5f5f5;
+  --color-main-100: #f0f0f0;
+  --color-main-150: #ebebeb;
+  --color-main-200: #e4e4e4;
+  --color-main-300: #d4d4d4;
+  --color-main-400: #bdbdbd;
+  --color-main-500: #a0a0a0;
+  --color-main-550: #8a8a8a;
+  --color-main-600: #737373;
+  --color-main-700: #5e5e5e;
+  --color-main-800: #454545;
+  --color-main-900: #2e2e2e;
+  --color-border: var(--color-main-200);
+  --color-border-strong: var(--color-main-300);
+
+  /* primary（A: ブルー）。primary-text は primary 塗りの上の文字色、primary-ink は面の上で使うアクセント文字色 */
+  --color-primary: #2563eb;
+  --color-primary-dark: #1d4ed8;
+  --color-primary-darker: #1e40af;
+  --color-primary-lighter: #60a5fa;
+  --color-primary-text: #ffffff;
+  --color-primary-ink: #1d4ed8;
+  --color-primary-bg: #eaf1fe;
+  --color-primary-bg-darker: #d6e4fd;
+
+  /* secondary accent（A: バイオレット） */
+  --color-accent: #7c3aed;
+  --color-accent-bg: #f1ebff;
+  --color-accent-text: #5b21b6;
+
+  /* status（共通） */
+  --color-success: #16a34a;
+  --color-success-bg: #e8f7ec;
+  --color-success-text: #166534;
+  --color-warning: #d97706;
+  --color-warning-bg: #fff4d6;
+  --color-warning-text: #8a3d0a;
+  --color-danger: #dc2626;
+  --color-danger-bg: #fdecec;
+  --color-danger-text: #b91c1c;
+  --color-info: #2563eb;
+  --color-info-bg: #eaf1fe;
+  --color-info-text: #1d4ed8;
+  --color-link-text: var(--color-primary-ink);
+
+  /* side navigation */
+  --color-nav-bg: var(--color-sheet-bg);
+  --color-nav-text: var(--color-main-800);
+  --color-nav-text-muted: var(--color-text-muted);
+  --color-nav-hover-bg: var(--color-main-75);
+  --color-nav-active-bg: var(--color-primary-bg);
+  --color-nav-active-text: var(--color-primary-ink);
+  --color-nav-border: var(--color-border);
+
+  --color-scrim: rgba(0, 0, 0, 0.4);
+  --color-switch-thumb: #ffffff;
+  --bg-gradient-primary-strong: linear-gradient(135deg, var(--color-primary-bg), var(--color-primary-bg-darker));
+}
+
+/* ---------- ダーク ---------- */
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --color-page-bg: #101010;
+  --color-main-bg: #1a1a1a;
+  --color-sheet-bg: #1a1a1a;
+  --color-main-body: #f0f0f0;
+  --color-main-body-lighter: #cccccc;
+  --color-text-muted: #a8a8a8;
+  --color-placeholder: #9a9a9a;
+
+  --color-main-25: #1e1e1e;
+  --color-main-50: #222222;
+  --color-main-75: #262626;
+  --color-main-100: #2b2b2b;
+  --color-main-150: #303030;
+  --color-main-200: #383838;
+  --color-main-300: #454545;
+  --color-main-400: #5e5e5e;
+  --color-main-500: #7a7a7a;
+  --color-main-550: #8f8f8f;
+  --color-main-600: #a0a0a0;
+  --color-main-700: #bdbdbd;
+  --color-main-800: #d4d4d4;
+  --color-main-900: #ededed;
+
+  --color-primary: #6ea8fe;
+  --color-primary-dark: #8bb9fe;
+  --color-primary-darker: #a9cbff;
+  --color-primary-lighter: #4f8ff0;
+  --color-primary-text: #0b1b3a;
+  --color-primary-ink: #8ab8ff;
+  --color-primary-bg: #16233f;
+  --color-primary-bg-darker: #1e3159;
+  --color-accent: #b79cff;
+  --color-accent-bg: #2a2340;
+  --color-accent-text: #cdbaff;
+
+  --color-success: #4ade80;
+  --color-success-bg: #12301c;
+  --color-success-text: #86efac;
+  --color-warning: #fbbf24;
+  --color-warning-bg: #3a2c0a;
+  --color-warning-text: #fcd34d;
+  --color-danger: #f87171;
+  --color-danger-bg: #3b1717;
+  --color-danger-text: #fca5a5;
+  --color-info: #6ea8fe;
+  --color-info-bg: #16233f;
+  --color-info-text: #9cc2ff;
+
+  --color-nav-bg: #161616;
+  --color-nav-text: #d4d4d4;
+  --color-nav-text-muted: #a8a8a8;
+  --color-nav-hover-bg: #232323;
+  --color-nav-active-bg: var(--color-primary-bg);
+  --color-nav-active-text: var(--color-primary-ink);
+  --color-nav-border: #2b2b2b;
+  --color-scrim: rgba(0, 0, 0, 0.6);
+}

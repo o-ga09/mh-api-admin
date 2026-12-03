@@ -1,0 +1,16 @@
+.empty { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); text-align: center; padding: var(--space-12) var(--space-4); color: var(--color-text-muted); }
+.emptyTitle { color: var(--color-main-body); font-weight: var(--font-weight-bold); font-size: var(--text-md); margin-top: var(--space-2); }
+.emptyText { font-size: var(--text-xs); max-width: 28rem; }
+.emptyActions { margin-top: var(--space-3); display: flex; gap: var(--space-2); }
+
+.notice { display: flex; gap: var(--space-3); align-items: flex-start; padding: var(--space-3) var(--space-4); border-radius: var(--radius-xl); font-size: var(--text-xs); box-shadow: var(--shadow-gloss); }
+.notice p + p { margin-top: 0.2rem; }
+.noticeTitle { font-weight: var(--font-weight-bold); }
+.noticeIcon { flex: none; margin-top: 0.1rem; display: flex; }
+.info { background: var(--color-info-bg); color: var(--color-info-text); }
+.success { background: var(--color-success-bg); color: var(--color-success-text); }
+.warning { background: var(--color-warning-bg); color: var(--color-warning-text); }
+.danger { background: var(--color-danger-bg); color: var(--color-danger-text); }
+
+.skeleton { background: linear-gradient(90deg, var(--color-main-100) 25%, var(--color-main-150) 50%, var(--color-main-100) 75%); background-size: 200% 100%; border-radius: var(--radius-md); animation: shimmer 1.4s linear infinite; }
+@keyframes shimmer { to { background-position: -200% 0; } }

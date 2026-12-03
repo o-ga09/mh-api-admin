@@ -1,0 +1,18 @@
+/* ============================================================
+   TaviNikkiy — Border radius tokens
+   Large, soft corners are a brand signature.
+   ============================================================ */
+
+:root {
+  --radius-xs: 0.35rem;
+  --radius-sm: 0.52rem;
+  --radius-md: 0.65rem;
+  --radius-mdlg: 0.75rem;
+  --radius-lg: 0.85rem;
+  --radius-xl: 1.00rem;
+  --radius-2xl: 1.25rem;
+  --radius-3xl: 1.50rem;
+  --radius-4xl: 2.00rem;
+  --radius-icon: 32%;     /* squircle-ish icon container */
+  --radius-full: 9999px;
+}

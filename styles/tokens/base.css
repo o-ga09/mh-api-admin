@@ -1,0 +1,45 @@
+/* ============================================================
+   TaviNikkiy — base element defaults
+   ============================================================ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  line-height: var(--leading-loose);
+  color: var(--color-main-body);
+  background: var(--color-main-bg);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  margin: 0;
+  line-height: var(--leading-heading);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-main-body);
+}
+
+p { margin: 0; }
+
+a {
+  color: var(--color-link-text);
+  text-decoration: none;
+}
+a:hover { text-decoration: underline; }
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+::selection {
+  background: var(--color-primary);
+  color: var(--color-primary-text);
+}
