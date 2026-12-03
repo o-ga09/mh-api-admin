@@ -1,0 +1,147 @@
+# 仕様たたき台（ドラフト）
+
+[01-requirements.md](01-requirements.md) をもとにした仕様の初案。画面とデータの流れを固める目的で、確定ではない。未決の点は [99-open-questions.md](99-open-questions.md) を参照。
+
+## 1. 全体構成
+
+```
+[オーナーのブラウザ]
+      │ HTTPS（Google ログイン）
+      ▼
+[Next.js 16.5 on Vercel（非公開）]
+      │  Server Components / Route Handler / Server Action
+      ├──► TiDB（MH-API の本番 DB）          … データ管理・抽出結果の登録
+      ├──► Cloudflare R2                      … 元画像・動画、画像素材
+      ├──► Vertex AI                          … 抽出
+      ├──► api.mh-api.com/v1/health ほか      … ヘルス（外形監視）
+      └──► Cloud Run / Cloud Monitoring API   … ヘルス（稼働基盤）
+```
+
+- DB・R2・Google Cloud へのアクセスはすべてサーバー側（Server Component / Route Handler / Server Action）で行う
+- 認証の検証は各サーバー処理の入口で行う（画面の出し分けだけに頼らない）
+
+## 2. 画面一覧
+
+| # | 画面 | パス（案） | 内容 | 要件 |
+|---|---|---|---|---|
+| S0 | ログイン | `/login` | Google ログイン。許可リスト外は拒否メッセージ | A-1〜3 |
+| S1 | ダッシュボード | `/` | ヘルスの要約、直近の抽出ジョブ、承認待ち件数 | F2, F3 |
+| S2 | データ一覧 | `/data/[table]` | テーブル別の一覧・検索・ページング（monster, item, weapon, armor, skill ほか） | F1-1 |
+| S3 | データ詳細・編集 | `/data/[table]/[id]` | 詳細表示、編集フォーム、関連データの編集、差分確認、論理削除 | F1-2〜6 |
+| S4 | データ新規作成 | `/data/[table]/new` | 新規入力フォーム | F1-2 |
+| S5 | ヘルス | `/health` | 項目別の状態、応答時間の推移、履歴 | F2 |
+| S6 | 素材（アップロード） | `/extract/upload` | 画像・動画のアップロード、抽出の開始 | F3-1, F3-2 |
+| S7 | 抽出ジョブ一覧 | `/extract/jobs` | ジョブの状態・失敗理由・再実行 | F3-5 |
+| S8 | 抽出結果レビュー | `/extract/jobs/[id]` | 元素材と抽出結果を並べて表示。修正・承認・却下 | F3-3, F3-4 |
+| S9 | 承認待ち（ステージング） | `/staging` | 本番反映前の変更の一覧と反映操作（採用する場合） | F3-4 |
+| S10 | 監査ログ | `/audit` | 書き込み履歴（採用する場合） | 未決 Q3 |
+
+## 3. データ管理
+
+### 3.1 対象テーブル（MH-API の `db/migrations` より）
+
+| テーブル | 業務 ID | 主な項目 | 関連 |
+|---|---|---|---|
+| `monster` | `monster_id` | name, name_en, another_name, description, element | field, product, part, music, tribe, weakness, ranking, item |
+| `item` | `item_id` | name, image_url, monster_id | monster |
+| `field` | `field_id` | name, image_url | monster |
+| `product` | `product_id` | name, publish_year, total_sales | monster |
+| `part` | `part_id` | decription（綴りは現行のまま） | monster |
+| `music` | `music_id` | name, url | monster |
+| `tribe` | `tribe_id` | name_ja, name_en, description | monster |
+| `weakness` | （`id`） | fire, water, lightning, ice, dragon, slashing, blow, bullet, first/second_weak_attack, first/second_weak_element | monster |
+| `ranking` | （`id`） | ranking, vote_year | monster |
+| `weapon` | `weapon_id` | name, image_url, rarerity, attack, element_attack, shapness, critical, description, skill_1, skill_2 | — |
+| `skill` / `skill_level` | `skill_id` / `skill_level_id` | name, description / level, description | skill → skill_level |
+| `armor` | `armor_id` | name, slot, defense, 各属性耐性 | armor_skill, armor_required_item |
+| `armor_skill` | （`id`） | skill_id, skill_name | armor |
+| `armor_required_item` | （`id`） | item_id, item_name | armor |
+
+共通: `id`, `created_at`, `updated_at`, `deleted_at`。
+
+### 3.2 書き込みの流れ
+
+1. フォーム入力 → サーバー側で検証（型・必須・長さ・業務 ID の一意性・外部キーの存在）
+2. 現在値との差分を画面に表示（F1-6）
+3. 確認操作で書き込み。書き込み用の接続は、この段階でのみ使う（[ADR-0003](adr/0003-direct-production-tidb-access.md)）
+4. 書き込みはトランザクションにまとめる（親と関連テーブルを同時に更新するとき）
+5. `updated_at` を更新する。削除は `deleted_at` を設定する
+6. （採用する場合）監査ログに記録する
+
+注意: MH-API 本体の参照クエリは `deleted_at` を考慮している前提。管理画面側でも論理削除済みの行を既定で隠し、切り替えで表示できるようにする。
+
+## 4. 抽出フロー
+
+```
+[アップロード]
+   画像 / 動画 ──► R2（元素材。非公開）
+                    │
+                    ▼
+        [動画の場合] フレーム抽出（方式は未決 Q1）──► フレーム画像を R2 に保存
+                    │
+                    ▼
+        [Vertex AI] 画像（＋プロンプト＋出力 JSON スキーマ）
+                    │  ► 抽出候補（JSON）
+                    ▼
+        [抽出結果レビュー S8]
+           元素材と候補を並べて表示 → オーナーが修正
+                    │
+        ┌───────────┴───────────┐
+        ▼（推奨）               ▼（ステージングなし）
+  [ステージング]             検証 → 本番 TiDB へ登録
+   承認 / 却下
+        │ 承認
+        ▼
+  検証 → 本番 TiDB へ登録
+```
+
+### 4.1 抽出ジョブの状態
+
+`uploaded` → `extracting` → `extracted`（レビュー待ち）→ `approved` → `registered`。途中で `failed`（理由を保持）または `rejected` になる。
+
+### 4.2 抽出データ（案）
+
+- ジョブ: id、素材の R2 キー、素材の種類（画像 / 動画）、対象テーブル（monster / weapon など）、状態、使用モデル、作成日時
+- 候補: ジョブ id、抽出した JSON、修正後の JSON、検証エラー
+- 保存先（ステージング用テーブルを本番 TiDB に置くか等）は未決（Q3, Q4）
+
+### 4.3 登録時の検証
+
+- 抽出結果は信用せず、手入力と同じ検証を通す
+- 既存データとの重複（同名のモンスターなど）を警告する
+- 登録は手入力の書き込みと同じ経路（§3.2）を通す
+
+## 5. ヘルス項目
+
+| 区分 | 項目 | 取得方法（案） | 表示 |
+|---|---|---|---|
+| API | `GET https://api.mh-api.com/v1/health` | HTTP。ステータスと応答時間 | 状態、応答時間、履歴 |
+| API | `GET https://api.mh-api.com/v1/health/db` | 同上 | 同上 |
+| API | 代表的な参照 API（例: `/v1/monsters`） | HTTP。ステータス・応答時間 | 同上 |
+| LP | `https://mh-api.com/` | HTTP | 状態 |
+| DB | TiDB | `SELECT 1` の往復時間（読み取り用接続） | 状態、応答時間 |
+| ストレージ | Cloudflare R2 | バケットへの HEAD / List | 状態、応答時間 |
+| 実行基盤 | Cloud Run（API / MCP / agent） | Cloud Run Admin API（サービスの Ready 状態、リビジョン）、Cloud Monitoring（リクエスト数・エラー率・レイテンシ） | 状態、直近のエラー率 |
+| AI | Vertex AI | 軽量なリクエストの成否、または Google Cloud のステータス | 状態 |
+| GCP | Secret Manager、Artifact Registry など MH-API が使うサービス | Google Cloud のサービス状態（Service Health）か各 API の疎通 | 状態 |
+
+- 判定: 正常 / 遅い（しきい値超え）/ 異常（失敗）の3段階（しきい値は未決）
+- 履歴: 取得結果の保存先と保持期間は未決（本番 TiDB に混ぜない案が有力）
+- 通知手段は未決（Q2）
+
+## 6. 認証・認可
+
+- Google ログイン後、サーバー側でメールアドレス（または sub）を許可リストと照合する
+- 一致しなければセッションを作らない（または破棄する）
+- すべてのサーバー処理で認可を検証する。詳細は [ADR-0002](adr/0002-google-login-allowlist.md)
+
+## 7. 環境変数（案）
+
+実装時に確定する。値はリポジトリに置かず、Vercel の環境変数で管理する。
+
+| 区分 | 変数（仮称） |
+|---|---|
+| 認証 | Google OAuth クライアント ID / シークレット、セッション秘密鍵、許可リスト |
+| DB | TiDB の読み取り用 / 書き込み用の接続情報 |
+| R2 | アカウント ID、アクセスキー、シークレット、バケット名 |
+| Google Cloud | プロジェクト ID、リージョン、サービスアカウント認証（Vercel から Vertex AI・Cloud Run API を呼ぶ方式は未決） |

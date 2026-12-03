@@ -1,0 +1,65 @@
+---
+status: "proposed"
+date: 2026-12-03
+decision-makers: o-ga09
+---
+
+# 抽出元の画像・動画は Cloudflare R2 に保管する
+
+## Context and Problem Statement
+
+抽出に使うゲームの画像・動画（元素材）は、抽出結果の根拠として残したい。サイズが大きく、DB には置けない。どこに保管するか。
+
+## Decision Drivers
+
+* 大きなファイルを安価に保管したい
+* 外向き転送（egress）の費用を抑えたい
+* 元素材を公開せず、オーナーだけが見られること
+* Vercel から扱いやすいこと
+
+## Considered Options
+
+* Cloudflare R2
+* Google Cloud Storage
+* Vercel Blob
+
+## Decision Outcome
+
+Chosen option: "Cloudflare R2", because S3 互換 API で扱え、外向き転送の料金がかからず、動画のような大きなファイルの保管に向くから。
+
+- 元素材は非公開バケットに置き、閲覧は署名付き URL で行う
+- DB には R2 のオブジェクトキーを保持し、抽出ジョブと元素材を結び付ける
+- 動画から切り出したフレーム画像も R2 に保存する
+- バケット構成・ディレクトリ構成、既存の MH-API の画像（`image_url`）との関係は未決（[99-open-questions.md](../99-open-questions.md) Q12）
+
+### Consequences
+
+* Good, because egress が無料で、大きな動画でも費用が読みやすい
+* Good, because S3 互換のため、標準の SDK を使える
+* Bad, because Google Cloud（Vertex AI）とは別のクラウドで、抽出時に R2 から取得して Vertex AI へ渡す経路が必要になる
+* Bad, because ゲームの素材は著作物。非公開の維持と、署名付き URL の期限管理が必要
+
+### Confirmation
+
+バケットが公開設定でないこと、署名なしの URL で取得できないことを確認する。
+
+## Pros and Cons of the Options
+
+### Cloudflare R2
+
+* Good, because 費用と互換性の面で有利
+* Bad, because GCP と別基盤
+
+### Google Cloud Storage
+
+* Good, because Vertex AI と同じ GCP で、`gs://` で直接渡せる
+* Bad, because egress の費用がかかり、オーナーの方針（R2）と異なる
+
+### Vercel Blob
+
+* Good, because Vercel と統合されている
+* Bad, because 大きな動画の保管と費用の面で不利。オーナーの方針（R2）と異なる
+
+## More Information
+
+- [02-spec.md](../02-spec.md) §4 抽出フロー

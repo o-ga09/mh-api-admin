@@ -1,0 +1,31 @@
+# ドキュメント（docs/）
+
+MH-API Admin（MH-API のオーナー専用管理画面）のドキュメントの置き場所と索引。配置は TaviNikkiy の docs に合わせ、種類ごとに1か所へまとめる。設計判断は ADR（MADR 4.0）に残す。
+
+> 状態: **ドラフト**。未決の点は決め打ちせず [99-open-questions.md](99-open-questions.md) に集めている。
+
+## 構成
+
+```
+docs/
+├── README.md              このファイル（索引）
+├── 01-requirements.md     要求・要件（背景、目的、ユーザー、機能要件、非機能要件、スコープ外）
+├── 02-spec.md             仕様たたき台（画面一覧、データフロー、抽出フロー、ヘルス項目）
+├── 99-open-questions.md   未解決事項
+└── adr/                   設計判断の記録（MADR 4.0）
+    ├── README.md          一覧と書き方
+    └── NNNN-*.md
+```
+
+## 読む順番
+
+1. [01-requirements.md](01-requirements.md): 何を・なぜ作るか
+2. [02-spec.md](02-spec.md): どう動くか（たたき台）
+3. [adr/](adr/README.md): なぜそう決めたか
+4. [99-open-questions.md](99-open-questions.md): まだ決まっていないこと
+
+## 関連リンク
+
+- MH-API 本体: https://github.com/o-ga09/MH-API
+- API エンドポイント: https://api.mh-api.com/v1/
+- LP: https://mh-api.com/
