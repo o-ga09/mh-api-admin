@@ -1,0 +1,165 @@
+# 仕様たたき台（ドラフト）
+
+[01-requirements.md](01-requirements.md) をもとにした仕様の初案。画面とデータの流れを固める目的で、確定ではない。決定済みの論点は [99-open-questions.md](99-open-questions.md)、実装前に確認する事実は [03-pre-implementation-checklist.md](03-pre-implementation-checklist.md) を参照。
+
+## 1. 全体構成
+
+```
+[オーナーのブラウザ]
+      │ HTTPS（Google ログイン）
+      ▼
+[Next.js 16.5 on Vercel（非公開）= UI]
+      │  API Route 相当の Go 関数（[ADR-0006](adr/0006-db-access-via-go-gorm-functions.md)。Vercel での実行形態は実装前に確認）
+      ├──► TiDB（MH-API の本番 DB）          … データ管理・抽出結果の登録
+      ├──► Cloudflare R2                      … 元画像・動画、画像素材
+      ├──► Vertex AI                          … 抽出
+      ├──► api.mh-api.com/v1/health ほか      … ヘルス（外形監視）
+      └──► Cloud Run / Cloud Monitoring API   … ヘルス（稼働基盤）
+```
+
+- 構成は「Next.js = UI、DB アクセス = Go（GORM）の関数」（[ADR-0006](adr/0006-db-access-via-go-gorm-functions.md)）。Vercel の Go ランタイムの実行形態・実行時間・接続管理は未確認で、実装前に公式ドキュメントで確認する（[実装前チェックリスト](03-pre-implementation-checklist.md)）
+- DB・R2・Google Cloud へのアクセスはすべてサーバー側（Go の関数、または Next.js のサーバー処理）で行い、ブラウザからは行わない
+- 認証の検証は各サーバー処理の入口で行う（画面の出し分けだけに頼らない）
+
+## 2. 画面一覧
+
+| # | 画面 | パス（案） | 内容 | 要件 |
+|---|---|---|---|---|
+| S0 | ログイン | `/login` | Google ログイン。許可リスト外は拒否メッセージ | A-1〜3 |
+| S1 | ダッシュボード | `/` | ヘルスの要約、直近の抽出ジョブ、承認待ち件数 | F2, F3 |
+| S2 | データ一覧 | `/data/[table]` | テーブル別の一覧・検索・ページング（monster, item, weapon, armor, skill ほか） | F1-1 |
+| S3 | データ詳細・編集 | `/data/[table]/[id]` | 詳細表示、編集フォーム、関連データの編集、差分確認、論理削除 | F1-2〜6 |
+| S4 | データ新規作成 | `/data/[table]/new` | 新規入力フォーム | F1-2 |
+| S5 | ヘルス | `/health` | 項目別の状態、応答時間の推移、履歴 | F2 |
+| S6 | 素材（アップロード） | `/extract/upload` | 画像・動画のアップロード、抽出の開始 | F3-1, F3-2 |
+| S7 | 抽出ジョブ一覧 | `/extract/jobs` | ジョブの状態・失敗理由・再実行 | F3-5 |
+| S8 | 抽出結果レビュー | `/extract/jobs/[id]` | 元素材と抽出結果を並べて表示。修正・承認・却下 | F3-3, F3-4 |
+| S9 | 承認待ち（ステージング） | `/staging` | 本番反映前の抽出結果の一覧・承認・却下・反映操作 | F3-4 |
+| S10 | 監査ログ | `/audit` | 書き込み履歴（日時・操作者・対象・操作種別）の一覧 | §3.3 |
+
+## 3. データ管理
+
+### 3.1 対象テーブル（MH-API の `db/migrations` より）
+
+| テーブル | 業務 ID | 主な項目 | 関連 |
+|---|---|---|---|
+| `monster` | `monster_id` | name, name_en, another_name, description, element | field, product, part, music, tribe, weakness, ranking, item |
+| `item` | `item_id` | name, image_url, monster_id | monster |
+| `field` | `field_id` | name, image_url | monster |
+| `product` | `product_id` | name, publish_year, total_sales | monster |
+| `part` | `part_id` | decription（綴りは現行のまま） | monster |
+| `music` | `music_id` | name, url | monster |
+| `tribe` | `tribe_id` | name_ja, name_en, description | monster |
+| `weakness` | （`id`） | fire, water, lightning, ice, dragon, slashing, blow, bullet, first/second_weak_attack, first/second_weak_element | monster |
+| `ranking` | （`id`） | ranking, vote_year | monster |
+| `weapon` | `weapon_id` | name, image_url, rarerity, attack, element_attack, shapness, critical, description, skill_1, skill_2 | — |
+| `skill` / `skill_level` | `skill_id` / `skill_level_id` | name, description / level, description | skill → skill_level |
+| `armor` | `armor_id` | name, slot, defense, 各属性耐性 | armor_skill, armor_required_item |
+| `armor_skill` | （`id`） | skill_id, skill_name | armor |
+| `armor_required_item` | （`id`） | item_id, item_name | armor |
+
+共通: `id`, `created_at`, `updated_at`, `deleted_at`。
+
+### 3.2 書き込みの流れ
+
+1. フォーム入力 → サーバー側で検証（型・必須・長さ・業務 ID の一意性・外部キーの存在）
+2. 現在値との差分を画面に表示（F1-6）
+3. 確認操作で書き込み。書き込み用の接続は、この段階でのみ使う（[ADR-0003](adr/0003-direct-production-tidb-access.md)）
+4. 書き込みはトランザクションにまとめる（親と関連テーブルを同時に更新するとき）
+5. `updated_at` を更新する。削除は `deleted_at` を設定する
+6. 監査ログに記録する（§3.3）
+
+注意: MH-API 本体の参照クエリは `deleted_at` を考慮している前提。管理画面側でも論理削除済みの行を既定で隠し、切り替えで表示できるようにする。
+
+### 3.3 監査ログ（最低限）
+
+最低限の定義はオーナー承認済み（2026-12-03）。
+
+- 書き込み操作ごとに、次を管理画面専用スキーマの監査テーブルに記録する: 日時、操作者（Google アカウント）、対象テーブル、主キー、操作種別（作成 / 更新 / 削除）
+- 変更前後の値（差分）は取らない
+- 差分の記録、抽出結果の承認操作の詳細などへの拡張は将来の課題
+- 監査テーブルは MH-API 本体のスキーマには置かない（ステージングと同じ管理画面専用スキーマ）
+
+## 4. 抽出フロー
+
+```
+[アップロード]
+   画像 / 動画 ──► R2（元素材。非公開）
+                    │
+                    ▼
+        [動画の場合] フレームは切り出さず、動画をそのまま渡す（ADR-0004）
+                    │
+                    ▼
+        [Vertex AI（Gemini）] 画像 / 動画（＋プロンプト＋出力 JSON スキーマ）
+                    │  ► 抽出候補（JSON）
+                    ▼
+        [抽出結果レビュー S8]
+           元素材と候補を並べて表示 → オーナーが修正
+                    │
+        ▼
+  [ステージング]（TiDB 内の管理画面専用スキーマ）
+   承認 / 却下
+        │ 承認
+        ▼
+  検証 → 本番 TiDB へ登録（Write 用接続）
+```
+
+### 4.1 抽出ジョブの状態
+
+`uploaded` → `extracting` → `extracted`（レビュー待ち）→ `approved` → `registered`。途中で `failed`（理由を保持）または `rejected` になる。
+
+### 4.2 抽出データ（案）
+
+- ジョブ: id、素材の R2 キー、素材の種類（画像 / 動画）、対象テーブル（下記）、状態、使用モデル（`gemini-4-hydrogen`）、作成日時
+- 抽出対象テーブル: 最初から §3.1 の全データ種別（monster, item, field, product, part, music, tribe, weakness, ranking, weapon, skill / skill_level, armor ほか）に対応する（[ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md)）。素材ごとの JSON スキーマは、実装時に DB テーブル（`db/migrations`）から導出する
+- 候補: ジョブ id、抽出した JSON、修正後の JSON、検証エラー
+- ステージングの保存先は、同じ TiDB クラスタ内の管理画面専用スキーマ（[ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md)）。テーブル定義は実装時に決める。監査ログの保存先は同じ管理画面専用スキーマ（§3.3）
+- 手入力の CRUD はステージングを通さず、確認ダイアログ（差分表示）のみで書き込む
+
+### 4.3 登録時の検証
+
+- 抽出結果は信用せず、手入力と同じ検証を通す
+- 既存データとの重複（同名のモンスターなど）を警告する
+- 登録は手入力の書き込みと同じ経路（§3.2）を通す
+
+## 5. ヘルス項目
+
+**最小限（初期フェーズ。オーナー承認済み 2026-12-03）**
+
+| 区分 | 項目 | 取得方法（案） | 表示 |
+|---|---|---|---|
+| API | `api.mh-api.com` の死活・応答時間（`GET /v1/health`） | HTTP。ステータスと応答時間 | 状態、応答時間 |
+| DB | 本番 TiDB への接続可否 | `SELECT 1`（読み取り用接続） | 状態 |
+| ストレージ | R2 への到達可否 | バケットへの HEAD / List | 状態 |
+| 実行基盤 | Cloud Run 本番サービスの稼働状態 | Cloud Run Admin API（Ready 状態） | 正常 / 異常のみ |
+
+**後続フェーズ**（初期フェーズでは作らない）
+
+| 区分 | 項目 | 取得方法（案） |
+|---|---|---|
+| API | `/v1/health/db`、代表的な参照 API（例: `/v1/monsters`）、LP（`https://mh-api.com/`） | HTTP |
+| 実行基盤 | リクエスト数・エラー率・レイテンシなどの詳細メトリクス、リビジョン | Cloud Monitoring |
+| AI | Vertex AI の状態 | 軽量なリクエストの成否、または Google Cloud のステータス |
+| GCP | Secret Manager、Artifact Registry など MH-API が使うサービス | Service Health か各 API の疎通 |
+
+- 判定: 最小限では 正常 / 異常 の2段階。「遅い（しきい値超え）」の3段階目としきい値は後続フェーズ
+- 取得: Vercel Cron（5 分間隔）で状態を取得し、結果を保存して画面に出す。通知は行わない（画面表示のみ）
+- 履歴: 取得結果は管理画面専用スキーマに保存する（本番の MH-API スキーマには混ぜない）。保持期間は実装時に決める
+- 本番 Cloud Run のサービス名と状態取得に必要な IAM 権限は、[実装前チェックリスト](03-pre-implementation-checklist.md) で確認する
+
+## 6. 認証・認可
+
+- Google ログイン後、サーバー側でメールアドレス（または sub）を許可リストと照合する
+- 一致しなければセッションを作らない（または破棄する）
+- すべてのサーバー処理で認可を検証する。詳細は [ADR-0002](adr/0002-google-login-allowlist.md)
+
+## 7. 環境変数（案）
+
+実装時に確定する。値はリポジトリに置かず、Vercel の環境変数で管理する。
+
+| 区分 | 変数（仮称） |
+|---|---|
+| 認証 | Google OAuth クライアント ID / シークレット、セッション秘密鍵、許可リスト |
+| DB | TiDB の読み取り用 / 書き込み用の接続情報 |
+| R2 | アカウント ID、アクセスキー、シークレット、バケット名 |
+| Google Cloud | プロジェクト ID、リージョン、サービスアカウント認証（Vercel から Vertex AI・Cloud Run API を呼ぶ認証方式は実装時に決める） |
