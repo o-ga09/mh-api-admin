@@ -29,7 +29,8 @@ Chosen option: "Next.js 16.5 を Vercel にデプロイし、アプリ内の認�
 - 全ルートに認証を必須とし、未認証はログイン画面へ送る（[ADR-0002](0002-google-login-allowlist.md)）
 - 認可の検証はサーバー処理ごとに行い、ミドルウェア（Proxy）だけに頼らない
 - `noindex`（`robots.txt`・メタタグ）を設定し、検索エンジンに載せない
-- プレビュー環境の扱いと Vercel 側の保護機能は未決（[99-open-questions.md](../99-open-questions.md) Q11）
+- 非公開の手段は、アプリ側の許可リスト + Google ログインのみ（オーナー承認 2026-12-03）。Vercel の保護機能（Deployment Protection など）は併用しない
+- プレビュー環境にも本番と同じ認証（Google ログイン + 許可リスト）をかける。認証を外した環境を作らない
 
 ### Consequences
 

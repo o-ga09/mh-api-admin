@@ -29,14 +29,14 @@ Chosen option: "Go + GORM の関数で DB アクセスを行い、Next.js は UI
 - 構成は「Next.js = UI、DB アクセス = Go の関数」。Go の関数は Vercel の API Route 相当の関数として動かす想定
 - Go の関数では、Read 用・Write 用の接続を分ける（[ADR-0003](0003-direct-production-tidb-access.md)）。書き込みの認可（許可リストの検証）は Go の関数側でも行い、UI 側の検証だけに頼らない
 - 監査ログの記録（[02-spec.md](../02-spec.md) §3.2）も Go の関数で行う
-- **Vercel の Go ランタイムの実行形態（`api/` 配下の Go 関数など）、実行時間の上限、サーバーレスでの DB 接続管理は確認済みの事実として扱わない。実装前に Vercel の公式ドキュメントで確認する**（[99-open-questions.md](../99-open-questions.md) Q16）。確認の結果によっては、この ADR を見直す
+- **Vercel の Go ランタイムの実行形態（`api/` 配下の Go 関数など）、実行時間の上限、サーバーレスでの DB 接続管理は確認済みの事実として扱わない。実装前に Vercel の公式ドキュメントで確認する**（[実装前チェックリスト](../03-pre-implementation-checklist.md)）。確認の結果によっては、この ADR を見直す
 
 ### Consequences
 
 * Good, because MH-API 本体の Go のモデル・規約と揃えやすい
 * Good, because DB 資格情報が Next.js の UI コードに現れない
 * Bad, because TypeScript と Go の2言語構成になり、UI と API の型の共有に手間がかかる（OpenAPI などでの型生成は実装時に検討）
-* Bad, because サーバーレス関数ごとの DB 接続の増加・コールドスタートが、本番 TiDB の接続数に影響しうる（Q16 で確認）
+* Bad, because サーバーレス関数ごとの DB 接続の増加・コールドスタートが、本番 TiDB の接続数に影響しうる（実装前チェックリストで確認）
 
 ### Confirmation
 

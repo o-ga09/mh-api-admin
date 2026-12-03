@@ -1,6 +1,6 @@
 # 仕様たたき台（ドラフト）
 
-[01-requirements.md](01-requirements.md) をもとにした仕様の初案。画面とデータの流れを固める目的で、確定ではない。未決の点は [99-open-questions.md](99-open-questions.md) を参照。
+[01-requirements.md](01-requirements.md) をもとにした仕様の初案。画面とデータの流れを固める目的で、確定ではない。決定済みの論点は [99-open-questions.md](99-open-questions.md)、実装前に確認する事実は [03-pre-implementation-checklist.md](03-pre-implementation-checklist.md) を参照。
 
 ## 1. 全体構成
 
@@ -9,7 +9,7 @@
       │ HTTPS（Google ログイン）
       ▼
 [Next.js 16.5 on Vercel（非公開）= UI]
-      │  API Route 相当の Go 関数（[ADR-0006](adr/0006-db-access-via-go-gorm-functions.md)。Vercel での実行形態は未確認 Q16）
+      │  API Route 相当の Go 関数（[ADR-0006](adr/0006-db-access-via-go-gorm-functions.md)。Vercel での実行形態は実装前に確認）
       ├──► TiDB（MH-API の本番 DB）          … データ管理・抽出結果の登録
       ├──► Cloudflare R2                      … 元画像・動画、画像素材
       ├──► Vertex AI                          … 抽出
@@ -17,7 +17,7 @@
       └──► Cloud Run / Cloud Monitoring API   … ヘルス（稼働基盤）
 ```
 
-- 構成は「Next.js = UI、DB アクセス = Go（GORM）の関数」（[ADR-0006](adr/0006-db-access-via-go-gorm-functions.md)）。Vercel の Go ランタイムの実行形態・実行時間・接続管理は未確認で、実装前に公式ドキュメントで確認する（Q16）
+- 構成は「Next.js = UI、DB アクセス = Go（GORM）の関数」（[ADR-0006](adr/0006-db-access-via-go-gorm-functions.md)）。Vercel の Go ランタイムの実行形態・実行時間・接続管理は未確認で、実装前に公式ドキュメントで確認する（[実装前チェックリスト](03-pre-implementation-checklist.md)）
 - DB・R2・Google Cloud へのアクセスはすべてサーバー側（Go の関数、または Next.js のサーバー処理）で行い、ブラウザからは行わない
 - 認証の検証は各サーバー処理の入口で行う（画面の出し分けだけに頼らない）
 
@@ -73,7 +73,7 @@
 
 ### 3.3 監査ログ（最低限）
 
-**オーナー確認待ち**（最低限の定義はこの案で記載している。確定ではない）。
+最低限の定義はオーナー承認済み（2026-12-03）。
 
 - 書き込み操作ごとに、次を管理画面専用スキーマの監査テーブルに記録する: 日時、操作者（Google アカウント）、対象テーブル、主キー、操作種別（作成 / 更新 / 削除）
 - 変更前後の値（差分）は取らない
@@ -111,7 +111,7 @@
 ### 4.2 抽出データ（案）
 
 - ジョブ: id、素材の R2 キー、素材の種類（画像 / 動画）、対象テーブル（下記）、状態、使用モデル（`gemini-4-hydrogen`）、作成日時
-- 抽出対象テーブル: 最初から §3.1 の全データ種別（monster, item, field, product, part, music, tribe, weakness, ranking, weapon, skill / skill_level, armor ほか）に対応する（[ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md)）。素材ごとの抽出項目・JSON スキーマは未決（Q10）
+- 抽出対象テーブル: 最初から §3.1 の全データ種別（monster, item, field, product, part, music, tribe, weakness, ranking, weapon, skill / skill_level, armor ほか）に対応する（[ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md)）。素材ごとの JSON スキーマは、実装時に DB テーブル（`db/migrations`）から導出する
 - 候補: ジョブ id、抽出した JSON、修正後の JSON、検証エラー
 - ステージングの保存先は、同じ TiDB クラスタ内の管理画面専用スキーマ（[ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md)）。テーブル定義は実装時に決める。監査ログの保存先は同じ管理画面専用スキーマ（§3.3）
 - 手入力の CRUD はステージングを通さず、確認ダイアログ（差分表示）のみで書き込む
@@ -124,7 +124,7 @@
 
 ## 5. ヘルス項目
 
-**最小限（初期フェーズ。オーナー確認待ち。最小限の定義はこの案で記載している）**
+**最小限（初期フェーズ。オーナー承認済み 2026-12-03）**
 
 | 区分 | 項目 | 取得方法（案） | 表示 |
 |---|---|---|---|
@@ -141,11 +141,11 @@
 | 実行基盤 | リクエスト数・エラー率・レイテンシなどの詳細メトリクス、リビジョン | Cloud Monitoring |
 | AI | Vertex AI の状態 | 軽量なリクエストの成否、または Google Cloud のステータス |
 | GCP | Secret Manager、Artifact Registry など MH-API が使うサービス | Service Health か各 API の疎通 |
-| 通知 | 異常の通知 | 手段は未決（Q2） |
 
 - 判定: 最小限では 正常 / 異常 の2段階。「遅い（しきい値超え）」の3段階目としきい値は後続フェーズ
-- 履歴: 取得結果の保存先と保持期間は未決（本番 TiDB に混ぜない案が有力）
-- 本番 Cloud Run のサービス名と必要な IAM 権限は未解決（Q9）
+- 取得: Vercel Cron（5 分間隔）で状態を取得し、結果を保存して画面に出す。通知は行わない（画面表示のみ）
+- 履歴: 取得結果は管理画面専用スキーマに保存する（本番の MH-API スキーマには混ぜない）。保持期間は実装時に決める
+- 本番 Cloud Run のサービス名と状態取得に必要な IAM 権限は、[実装前チェックリスト](03-pre-implementation-checklist.md) で確認する
 
 ## 6. 認証・認可
 
@@ -162,4 +162,4 @@
 | 認証 | Google OAuth クライアント ID / シークレット、セッション秘密鍵、許可リスト |
 | DB | TiDB の読み取り用 / 書き込み用の接続情報 |
 | R2 | アカウント ID、アクセスキー、シークレット、バケット名 |
-| Google Cloud | プロジェクト ID、リージョン、サービスアカウント認証（Vercel から Vertex AI・Cloud Run API を呼ぶ方式は未決） |
+| Google Cloud | プロジェクト ID、リージョン、サービスアカウント認証（Vercel から Vertex AI・Cloud Run API を呼ぶ認証方式は実装時に決める） |

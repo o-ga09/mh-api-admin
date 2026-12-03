@@ -29,7 +29,8 @@ Chosen option: "Cloudflare R2", because S3 互換 API で扱え、外向き転�
 
 - 元素材は非公開バケットに置き、閲覧は署名付き URL で行う
 - DB には R2 のオブジェクトキーを保持し、抽出ジョブと元素材を結び付ける
-- バケット構成・ディレクトリ構成、既存の MH-API の画像（`image_url`）との関係は未決（[99-open-questions.md](../99-open-questions.md) Q12）
+- バケットは非公開のもの1つ（`mh-api-admin-media`）とし、素材種別（画像・動画など）ごとにディレクトリ（プレフィックス）を分ける。配信は署名付き URL のみ（オーナー承認 2026-12-03）
+- 既存の MH-API の画像（`image_url`）の保存先とは別に扱い、管理画面で扱う画像を `image_url` に反映する場合の URL の決め方は実装時に決める
 
 ### Consequences
 

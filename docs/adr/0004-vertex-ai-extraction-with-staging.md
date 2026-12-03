@@ -26,17 +26,19 @@ decision-makers: o-ga09
 
 Chosen option: "Vertex AI で抽出し、ステージングでオーナーが承認してから本番へ登録する"（オーナー承認済み）, because 抽出結果と本番データを分け、承認のたびに本番へ入る内容を確認できるから。
 
-- 抽出は、画像・動画を Vertex AI（Gemini）へ渡し、候補を得る。**動画はフレームを切り出さず、そのまま Vertex AI に渡す**（オーナー承認 2026-12-03。[99-open-questions.md](../99-open-questions.md) Q1 を解決済みへ移動）。R2 の元素材を Vertex AI へ渡す経路（署名付き URL の取得とアップロード、またはファイル API の利用）は実装時に決める
+- 抽出は、画像・動画を Vertex AI（Gemini）へ渡し、候補を得る。**動画はフレームを切り出さず、そのまま Vertex AI に渡す**（オーナー承認 2026-12-03。[99-open-questions.md](../99-open-questions.md) Q1）。R2 の元素材を Vertex AI へ渡す経路（署名付き URL の取得とアップロード、またはファイル API の利用）は実装時に決める
 - **出力は JSON スキーマを指定して受け取る**（オーナー承認 2026-12-03）。スキーマの項目は対象素材ごとに実装時に定め、受け取った JSON は 手入力と同じ検証（[02-spec.md](../02-spec.md) §4.3）を通す
 - 候補はステージングに置き、元素材と並べて確認・修正してから承認する
 - 承認後、手入力と同じ検証と書き込み経路で本番 TiDB へ登録する
 - 無確認の自動登録は行わない
-- **ステージング承認は挟む**（オーナー承認 2026-12-03。[99-open-questions.md](../99-open-questions.md) Q4 を解決済みへ移動）
+- **ステージング承認は挟む**（オーナー承認 2026-12-03。[99-open-questions.md](../99-open-questions.md) Q4）
   - ステージングの置き場は、本番と同じ TiDB クラスタ内の、管理画面専用の別スキーマ。MH-API 本体のスキーマ（`db/migrations` の対象）には置かない
   - 承認フローの対象は、画像・動画の抽出結果のみ。手入力の CRUD には承認フローを設けず、書き込み前の確認ダイアログ（差分表示）のみとする
-- **モデルは `gemini-4-hydrogen`**（オーナー承認 2026-12-03。オーナー表記の「Grmini4Hydrogen」は Gemini 4 Hydrogen のこと）。伝え聞いている仕様は、Vertex AI で利用可、動画・画像入力と structured output に対応、思考レベル low〜xhigh、入力 1.05M トークン。ただし出典はサードパーティの記事のため、Vertex AI の Model Garden / 公式ドキュメントでモデル ID とリージョン提供を実装前に確認する（Q10）
+- **モデルは `gemini-4-hydrogen`**（オーナー承認 2026-12-03。オーナー表記の「Grmini4Hydrogen」は Gemini 4 Hydrogen のこと）。伝え聞いている仕様は、Vertex AI で利用可、動画・画像入力と structured output に対応、思考レベル low〜xhigh、入力 1.05M トークン。ただし出典はサードパーティの記事のため、Vertex AI の Model Garden / 公式ドキュメントでモデル ID とリージョン提供を実装前に確認する（[実装前チェックリスト](../03-pre-implementation-checklist.md)）
 - **抽出対象素材は最初から全て対応する**（オーナー承認 2026-12-03）。MH-API の既存データ種別すべて（`db/migrations` から読み取れる範囲: モンスター、武器、防具、スキル、アイテム、フィールド、部位、弱点、種族、楽曲、商品、ランキングなど）
-- 素材ごとの抽出項目・JSON スキーマ、使用量の上限（Q10）、実行基盤（Q14）は未決
+- 抽出ジョブの実行は、まず同期で実装する。動画で関数の実行時間などの制限を超える場合は、Cloud Run Jobs に切り出す（オーナー承認 2026-12-03）
+- 素材ごとの JSON スキーマは、実装時に DB テーブル（`db/migrations` の定義）から導出する。使用量の上限は GCP 側の月額予算アラートで設定する（オーナー承認 2026-12-03）
+- モデル ID・リージョン提供の確認は、[03-pre-implementation-checklist.md](../03-pre-implementation-checklist.md) で行う
 
 ### Consequences
 

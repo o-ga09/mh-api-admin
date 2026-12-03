@@ -33,8 +33,9 @@ Chosen option: "本番 TiDB に直結し、Read 用と Write 用の接続を分�
 - DDL 権限は持たせない（スキーマ変更は MH-API 側のマイグレーション）
 - 書き込みはトランザクションにまとめ、論理削除（`deleted_at`）を基本とする
 - DB クライアントは Go + GORM（[ADR-0006](0006-db-access-via-go-gorm-functions.md)）。TiDB は MySQL 互換のため MySQL ドライバを使う
-- バックアップ・復元手段は未決（Q8）
-- Read / Write の接続分離は、DB ユーザーを2つに分ける方式で決定した（オーナー承認 2026-12-03。[99-open-questions.md](../99-open-questions.md) Q6 を解決済みへ移動）。TiDB での権限付与（GRANT）の手順は実装時に決める
+- バックアップ・復元手段は [03-pre-implementation-checklist.md](../03-pre-implementation-checklist.md) で確認する
+- Read / Write の接続分離は、DB ユーザーを2つに分ける方式で決定した（オーナー承認 2026-12-03。[99-open-questions.md](../99-open-questions.md) Q6）。TiDB での権限付与（GRANT）の手順は実装時に決める。
+- 入力のバリデーションは管理画面側（Go の関数）に持ち、MH-API 本体は変更しない。本体と食い違う場合は、管理画面側を本体に合わせる（オーナー承認 2026-12-03。[99-open-questions.md](../99-open-questions.md) Q15）。スキーマの正は MH-API 側のまま
 
 ### Consequences
 
