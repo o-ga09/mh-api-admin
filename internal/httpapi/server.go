@@ -2,7 +2,6 @@
 //
 // ルーティングは Next.js のファイルルーティング（app/api/admin/**/route.go）に任せる。
 // route.go は Server.Handle で、ハンドラに共通のミドルウェア（Echo v5 の MiddlewareFunc）を適用して公開するだけの薄い橋渡し。
-// 単体サーバー（cmd/server）も同じ Server を標準の http.ServeMux に載せるだけで、ハンドラは共有する。
 package httpapi
 
 import (
@@ -62,7 +61,7 @@ type Route struct {
 	Params  []string // Path の動的セグメント名（出現順）
 }
 
-// Routes は全エンドポイントの表。cmd/server のルーティングと、route.go の配置の検査（テスト）に使う。
+// Routes は全エンドポイントの表。route.go の配置の検査（テスト）と、テストでの ServeMux への登録に使う。
 func (s *Server) Routes() []Route {
 	return []Route{
 		{"GET", "/health", s.Health, nil},
@@ -78,18 +77,4 @@ func (s *Server) Routes() []Route {
 		{"POST", "/staging/{id}/reject", s.RejectStaging, []string{"id"}},
 		{"GET", "/audit", s.ListAudit, nil},
 	}
-}
-
-// Mux は cmd/server 用に、標準の http.ServeMux へ全エンドポイントを載せる（BasePath 付き。ファイルルーティングと同じ URL）。
-// /healthz は認証なしでプロセスの生存だけを返す（クラスタの liveness 用。route.go 構成では Next.js のサーバーが担う）。
-func (s *Server) Mux() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"status":"ok"}` + "\n"))
-	})
-	for _, rt := range s.Routes() {
-		mux.HandleFunc(rt.Method+" "+BasePath+rt.Path, s.Handle(rt.Handler, rt.Params...))
-	}
-	return mux
 }

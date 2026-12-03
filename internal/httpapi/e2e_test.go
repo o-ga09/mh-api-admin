@@ -30,7 +30,7 @@ func newClient(t *testing.T) (*client, *testdb.Env, *app.App) {
 	t.Helper()
 	env := testdb.New(t)
 	a := app.Build(env.Conns, env.Config, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	srv := httptest.NewServer(a.Handler())
+	srv := httptest.NewServer(testMux(a.Server))
 	t.Cleanup(srv.Close)
 	return &client{t: t, srv: srv, sec: env.Config.Auth.SharedSecret, sub: "sub-owner", em: "owner@example.com"}, env, a
 }
@@ -206,12 +206,6 @@ func TestAuthRequiredOnEveryAdminRoute(t *testing.T) {
 	if body["total"].(float64) != 0 {
 		t.Fatal("forbidden request must not write")
 	}
-	// liveness は認証なし
-	resp, err := http.Get(c.srv.URL + "/healthz")
-	if err != nil || resp.StatusCode != 200 {
-		t.Fatalf("healthz: %v %v", resp, err)
-	}
-	_ = resp.Body.Close()
 }
 
 func TestStagingFlow(t *testing.T) {

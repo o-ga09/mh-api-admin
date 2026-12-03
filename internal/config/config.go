@@ -35,9 +35,8 @@ type Auth struct {
 }
 
 type Config struct {
-	HTTPAddr string
-	DB       DB
-	Auth     Auth
+	DB   DB
+	Auth Auth
 }
 
 // Load は環境変数から設定を作る。getenv を差し替えられるようにしてテスト可能にしている。
@@ -82,7 +81,6 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 
 	cfg := Config{
-		HTTPAddr: str("HTTP_ADDR", ":8080"),
 		DB: DB{
 			Host:          need("DB_HOST"),
 			Port:          num("DB_PORT", 3306),

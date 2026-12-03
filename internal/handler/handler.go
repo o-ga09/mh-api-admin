@@ -1,6 +1,6 @@
 // Package handler は net/http と Echo v5 をつなぐ薄いアダプタ。
 //
-// URL のルーティングは Next.js のファイルルーティング（route.go）か標準の http.ServeMux が行い、Echo のルーターは使わない。
+// URL のルーティングは Next.js のファイルルーティング（route.go）が行い、Echo のルーターは使わない。
 // Echo は HTTP の境界でだけ使う: リクエストの束縛（c.Bind）、検証（c.Validate）、統一エラー応答（HTTPErrorHandler）、
 // ミドルウェア（echo.MiddlewareFunc）。サービス層は context.Context と純粋な型だけで呼ぶ。
 package handler

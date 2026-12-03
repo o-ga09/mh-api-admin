@@ -1,16 +1,13 @@
 // Package app は設定から依存を組み立てる。
 //
-// 同じコアを 2 つの入口から使う:
-//   - Next.js の route.go（app/api/admin/**/route.go）: Admin() が遅延初期化した Server を返す。
-//     next start / standalone では全 route.go が 1 つの Go プロセスにまとまり、Admin() の初期化はプロセスごとに 1 回。
-//   - cmd/server: New で組み立てて Handler() を http.Server に渡す。クラスタ内の単体サーバー。
+// route.go（app/api/admin/**/route.go）が使う入口。Admin() が環境変数から遅延初期化した共有の Server を返す。
+// next start / standalone では全 route.go が 1 つの Go プロセスにまとまり、Admin() の初期化はプロセスごとに 1 回。
 //
 // DB 接続は遅延して張られるので、起動時に DB が落ちていても生成は失敗しない。
 package app
 
 import (
 	"log/slog"
-	"net/http"
 	"os"
 	"sync"
 
@@ -54,9 +51,6 @@ func Build(conns *db.Conns, cfg config.Config, log *slog.Logger) *App {
 	}
 	return &App{Conns: conns, Data: data, Staging: stg, Server: httpapi.NewServer(data, stg, aud, auth, log)}
 }
-
-// Handler は BasePath 付きでルーティングした http.Handler（cmd/server 用）。
-func (a *App) Handler() http.Handler { return a.Server.Mux() }
 
 func (a *App) Close() error { return a.Conns.Close() }
 

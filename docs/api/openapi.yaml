@@ -3,12 +3,12 @@ info:
   title: MH-API 管理画面 API
   version: 0.1.0
   description: |
-    管理画面（Next.js）から MH-API の MySQL を読み書きするための Go + GORM の API。Next.js の Go Route Handlers（`app/api/admin/**/route.go`、実験機能）として動き、同じハンドラを単体サーバー（`cmd/server`）でも動かせる。
+    管理画面（Next.js）から MH-API の MySQL を読み書きするための Go + GORM の API。Next.js の Go Route Handlers（`app/api/admin/**/route.go`、実験機能）として動く。
     ADR-0003 / ADR-0006 に従う。Next.js が UI、DB アクセスはこの API。
 
     ## 認証
     Next.js が Google ログインで検証した結果を、共有シークレットで署名して渡す。
-    `/healthz`（`cmd/server` のみ）以外のすべてのエンドポイントで、次の 4 ヘッダーが必要。
+    すべてのエンドポイントで、次の 4 ヘッダーが必要。
 
     | ヘッダー | 内容 |
     |---|---|
@@ -38,8 +38,6 @@ info:
 servers:
   - url: http://localhost:3000
     description: "Next.js（next dev / next start）の route.go。パスは `/api/admin` 配下"
-  - url: http://localhost:8080
-    description: "単体サーバー（cmd/server）。パスは同じ（`/api/admin` 配下）"
 security:
   - adminSignature: []
 tags:
@@ -48,17 +46,6 @@ tags:
   - name: staging
   - name: audit
 paths:
-  /healthz:
-    get:
-      tags: [health]
-      summary: プロセスの生存確認（認証なし。DB は見ない）
-      security: []
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: { type: object, properties: { status: { type: string, example: ok } } }
   /api/admin/health:
     get:
       tags: [health]

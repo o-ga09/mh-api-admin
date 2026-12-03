@@ -19,7 +19,7 @@ func TestLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.DB.Port != 3306 || cfg.DB.AdminName != "mh_admin" || cfg.HTTPAddr != ":8080" {
+	if cfg.DB.Port != 3306 || cfg.DB.AdminName != "mh_admin" {
 		t.Errorf("defaults: %+v", cfg)
 	}
 	if got := cfg.Auth.AllowedEmails; len(got) != 2 || got[0] != "a@example.com" {

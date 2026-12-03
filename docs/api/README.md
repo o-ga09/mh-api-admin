@@ -10,7 +10,6 @@ Go は Next.js 16.5 の実験機能 **Go Route Handlers（`route.go`）** とし
 ```
 go.mod              リポジトリルートの 1 つの Go モジュール（route.go から internal/ を import できる位置）。go 1.26（Echo v5 の要件）
 app/api/admin/**/route.go   Next.js の入口（package route）。URL = ファイルの位置。admin.Handle(admin.<Handler>, "type", "id") で共通ミドルウェアを適用するだけ
-cmd/server          代替の入口: 同じハンドラを標準の http.ServeMux で動かす単体 HTTP サーバー（クラスタ内に置ける）
 internal/app        依存の組み立て。Admin() が route.go 用の共有 Server を遅延初期化（環境変数から）
 internal/httpapi    ハンドラの実体（Echo の c.Bind / c.Validate で入力を束縛・検証し、サービスを呼んで JSON を返す）。Routes() が全エンドポイントの表
 internal/handler    net/http と Echo v5 のアダプタ（Handle、Validator、HTTPErrorHandler）
@@ -32,9 +31,9 @@ migrations          管理画面専用スキーマの DDL と、MySQL ユーザ�
 - `handler.Adapter.Handle(fn, params...)` が、`e.NewContext(r, w)` で `*echo.Context` を作り、`r.PathValue(name)` から `c.SetPathValues` へパスパラメータを渡し、ミドルウェアを手動で合成して（ルーターを通らないので `e.Use` は効かない）呼ぶ。
 - Echo v5 の癖: 埋め込む構造体は公開（大文字始まり）の型にする（小文字始まりだと束縛が値を設定できない）。`c.Bind` は `Content-Type: application/json` のない本文を 415 にする。
 
-### route.go と cmd/server
+### route.go
 
-- ハンドラの実体は `internal/httpapi.Server` の 1 か所だけ。`route.go` と `cmd/server` はどちらも同じメソッドを `Server.Handle` で包んで公開する。
+- ハンドラの実体は `internal/httpapi.Server` の 1 か所だけ。入口は `route.go` だけで、各ファイルが `Server.Handle` で共通ミドルウェアを適用して公開する（単体の Go サーバーは持たない。Vercel で動かない場合は Next.js アプリごと自宅クラスタに置く。[ADR-0006](../adr/0006-db-access-via-go-gorm-functions.md)）。
 - `route.go` の配置・メソッド・動的セグメント名は `Server.Routes()` の表と一致しなければならない。`internal/httpapi/routes_test.go` が検査する（`route.go` は Next.js のラッパー越しにしか動かせず、`go vet ./app/...` は括弧を含むディレクトリ名のため使えない）。
 - `next build` は全 `route.go` を 1 つの Go 実行ファイルにまとめる。`internal/app.Admin()` は、そのプロセスで 1 回だけ初期化される。設定が不正なら全リクエストが 500（詳細はログのみ）。
 - Go のコードは `internal/` に置く。`internal/` の可視性ルールにより、モジュールルート（リポジトリルート）配下の `app/**/route.go` から import できる。
@@ -42,7 +41,8 @@ migrations          管理画面専用スキーマの DDL と、MySQL ユーザ�
 
 ## 実行
 
-### Next.js（route.go）
+事前に MySQL 側で、管理画面専用スキーマの作成（`migrations/admin_001_init.sql`）と、Read / Write ユーザーの作成（`migrations/grants.sql`）が必要。どちらも `__ADMIN_DB__` などのプレースホルダを置き換えて、DDL 権限のあるユーザーで流す。API のユーザーには DDL 権限を与えない。
+
 
 Go 1.26 以上が PATH に必要（`next dev` / `next build` で使う。`next start` は不要）。Turbopack（既定）が必須。
 
@@ -52,26 +52,17 @@ npm ci
 npm run dev        # または npm run build && npm run start
 ```
 
-### 単体サーバー（cmd/server）
-
-```sh
-set -a; . ./.env; set +a
-go run ./cmd/server
-```
-
-事前に MySQL 側で、管理画面専用スキーマの作成（`migrations/admin_001_init.sql`）と、Read / Write ユーザーの作成（`migrations/grants.sql`）が必要。どちらも `__ADMIN_DB__` などのプレースホルダを置き換えて、DDL 権限のあるユーザーで流す。API のユーザーには DDL 権限を与えない。
-
 ## 開発コマンド
 
 ルートには `node_modules/` があり、`app/` のディレクトリ名に `[id]` が含まれるため、`./...` は使わず、パッケージを明示する。
 
 ```sh
-go vet ./cmd/... ./internal/... ./migrations/...
-go build ./cmd/... ./internal/... ./migrations/...
-golangci-lint run ./cmd/... ./internal/... ./migrations/...
-go test ./cmd/... ./internal/... ./migrations/...   # MySQL を使うテストは TEST_MYSQL_ADDR がなければスキップ
+go vet ./internal/... ./migrations/...
+go build ./internal/... ./migrations/...
+golangci-lint run ./internal/... ./migrations/...
+go test ./internal/... ./migrations/...   # MySQL を使うテストは TEST_MYSQL_ADDR がなければスキップ
 docker compose up -d                                # mysql:8.0.28（localhost:33306）
-TEST_MYSQL_ADDR=127.0.0.1:33306 TEST_MYSQL_ROOT_PASSWORD=root go test ./cmd/... ./internal/... ./migrations/...
+TEST_MYSQL_ADDR=127.0.0.1:33306 TEST_MYSQL_ROOT_PASSWORD=root go test ./internal/... ./migrations/...
 npm run lint && npm run build                       # route.go のビルドも含む
 ```
 
