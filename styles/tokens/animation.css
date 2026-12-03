@@ -1,0 +1,65 @@
+/* ============================================================
+   TaviNikkiy — Animation & transition tokens
+   Spring easing gives the brand its natural bounce.
+   ============================================================ */
+
+:root {
+  --ease-out: cubic-bezier(0, 0, 0.2, 1); /* @kind other */
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1); /* @kind other */
+
+  --ease-spring: linear(
+    0 0%, .55 7%, 1.1 20%, 1.15 21%, 1.1 25%, 1.1 31%, 1.05 37%,
+    1 41%, 1 48%, .98 49%, .96 57%, 1 80%, 1 100%
+  ); /* @kind other */
+  --ease-spring-subtle: linear(
+    0 0%, .44 18%, .77 32%, .97 40%, 1.01 50%, 1.005 65%, 1 80%, 1 100%
+  ); /* @kind other */
+
+  --default-transition-duration: 0.15s; /* @kind other */
+  --default-transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1); /* @kind other */
+
+  /* z-index layers */
+  --z-sticky: 5; /* @kind other */
+  --z-sidebar: 25; /* @kind other */
+  --z-modal: 50; /* @kind other */
+  --z-popover: 60; /* @kind other */
+  --z-toast: 70; /* @kind other */
+  --z-dropover: 80; /* @kind other */
+}
+
+/* ---- Keyframes ---- */
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fadeOut { from { opacity: 1; } to { opacity: 0; } }
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes animateSlideFromLeft {
+  from { opacity: 0; transform: translate(-5px); }
+  to { opacity: 1; transform: translate(0); }
+}
+@keyframes sidebarIn { from { transform: translate(-105%); } to { transform: translate(0); } }
+@keyframes sidebarOut { from { transform: translate(0); } to { transform: translate(-105%); } }
+@keyframes sidebarInRight { from { transform: translate(105%); } to { transform: translate(0); } }
+@keyframes sidebarOutRight { from { transform: translate(0); } to { transform: translate(105%); } }
+@keyframes letterBang {
+  from { opacity: 0; transform: scale(0.5); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes check-stroke { 50% { opacity: 1; } }
+@keyframes pulse-translucent { 0%, 100% { opacity: 0.25; } }
+@keyframes shiny-text {
+  0% { background-position: calc(-100% - var(--shiny-width)) 0; }
+  to { background-position: calc(100% + var(--shiny-width)) 0; }
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---- Animation utility tokens (as classes for convenience) ---- */
+.animate-fadeIn { animation: fadeIn 0.3s var(--ease-out) both; }
+.animate-fadeInSlow { animation: fadeIn 0.7s var(--ease-out) both; }
+.animate-fadeOut { animation: fadeOut 0.3s var(--ease-out) both; }
+.animate-fadeInUp { animation: fadeInUp 0.27s var(--ease-out) both; }
+.animate-slide-from-left { animation: animateSlideFromLeft 0.28s var(--ease-in-out) both; }
+.animate-spin { animation: spin 0.5s linear infinite; }
+.animate-spin-slow { animation: spin 2s linear infinite; }
+.animate-pulse-translucent { animation: pulse-translucent 1s var(--ease-in-out) infinite; }
