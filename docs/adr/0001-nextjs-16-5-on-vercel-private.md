@@ -8,7 +8,7 @@ decision-makers: o-ga09
 
 ## Context and Problem Statement
 
-MH-API Admin は、オーナー1人だけが使う管理画面で、本番 DB に直結する。画面と、DB・R2・Google Cloud を呼ぶサーバー処理を、少ない運用負荷で動かしたい。一方で、一般公開はしない。どの技術とホスティングで、どう非公開を保つか。
+MH-API Admin は、オーナー1人だけが使う管理画面で、本番 DB に直結する。画面と、DB・R2・Vertex AI を呼ぶサーバー処理を、少ない運用負荷で動かしたい。一方で、一般公開はしない。どの技術とホスティングで、どう非公開を保つか。
 
 ## Decision Drivers
 
@@ -19,7 +19,7 @@ MH-API Admin は、オーナー1人だけが使う管理画面で、本番 DB �
 ## Considered Options
 
 * Next.js 16.5（App Router）を Vercel にデプロイし、アプリ内の認証で非公開にする
-* Next.js を Cloud Run にデプロイする（MH-API と同じ GCP に置く）
+* Next.js を自宅サーバーの k3s クラスタにデプロイする（MH-API と同じ基盤に置く）
 * ローカルでのみ起動する（デプロイしない）
 
 ## Decision Outcome
@@ -38,7 +38,7 @@ Chosen option: "Next.js 16.5 を Vercel にデプロイし、アプリ内の認�
 * Good, because 画面とサーバー処理を同じ TypeScript で書ける
 * Bad, because URL がインターネットに存在する以上「非公開」はアプリの認証に依存し、実装の抜けが本番 DB の露出につながる
 * Bad, because Vercel のサーバーレス関数には実行時間・サイズの制限があり、長い抽出処理（動画など）は別の方法が要る可能性がある
-* Bad, because DB 接続がサーバーレスの関数ごとに増えやすく、TiDB の接続数に注意が要る
+* Bad, because DB 接続がサーバーレスの関数ごとに増えやすく、DB（クラスタ内 MySQL）の接続数に注意が要る
 
 ### Confirmation
 
@@ -51,11 +51,11 @@ Chosen option: "Next.js 16.5 を Vercel にデプロイし、アプリ内の認�
 * Good, because 運用が軽く、Next.js との相性が良い
 * Bad, because 実行時間・接続の制約がある
 
-### Next.js を Cloud Run にデプロイする
+### Next.js を自宅サーバーの k3s クラスタにデプロイする
 
-* Good, because MH-API と同じ GCP で、IAP（Identity-Aware Proxy）など基盤側の非公開手段を使える
-* Good, because 長い処理・固定の接続プールを扱いやすい
-* Bad, because コンテナのビルド・運用の手間が増える。Vercel を使う前提（オーナーの方針）と異なる
+* Good, because MH-API と同じ基盤で、Cloudflare Tunnel + Access など基盤側の非公開手段を使える
+* Good, because 長い処理・固定の接続プールを扱いやすく、DB へクラスタ内から届く
+* Bad, because コンテナのビルド・自宅サーバー上での運用の手間が増える。Vercel を使う前提（オーナーの方針）と異なる
 
 ### ローカルのみで起動する
 
