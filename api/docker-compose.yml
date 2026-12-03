@@ -1,0 +1,18 @@
+# ローカル開発・テスト用の MySQL（本番の infra と同じ mysql:8.0.28）。本番には接続しない。
+#   docker compose up -d
+#   TEST_MYSQL_ADDR=127.0.0.1:33306 TEST_MYSQL_ROOT_PASSWORD=root go test ./...
+services:
+  mysql:
+    image: mysql:8.0.28
+    ports:
+      - "33306:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-proot"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
