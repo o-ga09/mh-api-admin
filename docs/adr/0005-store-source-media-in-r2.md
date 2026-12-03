@@ -29,7 +29,6 @@ Chosen option: "Cloudflare R2", because S3 互換 API で扱え、外向き転�
 
 - 元素材は非公開バケットに置き、閲覧は署名付き URL で行う
 - DB には R2 のオブジェクトキーを保持し、抽出ジョブと元素材を結び付ける
-- 動画から切り出したフレーム画像も R2 に保存する
 - バケット構成・ディレクトリ構成、既存の MH-API の画像（`image_url`）との関係は未決（[99-open-questions.md](../99-open-questions.md) Q12）
 
 ### Consequences
