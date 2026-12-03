@@ -100,7 +100,8 @@
 
 ### 4.2 抽出データ（案）
 
-- ジョブ: id、素材の R2 キー、素材の種類（画像 / 動画）、対象テーブル（monster / weapon など）、状態、使用モデル、作成日時
+- ジョブ: id、素材の R2 キー、素材の種類（画像 / 動画）、対象テーブル（下記）、状態、使用モデル（`gemini-4-hydrogen`）、作成日時
+- 抽出対象テーブル: 最初から §3.1 の全データ種別（monster, item, field, product, part, music, tribe, weakness, ranking, weapon, skill / skill_level, armor ほか）に対応する（[ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md)）。素材ごとの抽出項目・JSON スキーマは未決（Q10）
 - 候補: ジョブ id、抽出した JSON、修正後の JSON、検証エラー
 - ステージングの保存先は、同じ TiDB クラスタ内の管理画面専用スキーマ（[ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md)）。テーブル定義は実装時に決める。監査ログの保存先は未決（Q3）
 - 手入力の CRUD はステージングを通さず、確認ダイアログ（差分表示）のみで書き込む
