@@ -1,0 +1,8 @@
+.page { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: var(--space-6) var(--space-4); background: var(--bg-gradient-primary-strong), var(--color-page-bg); }
+.card { width: min(26rem, 100%); display: flex; flex-direction: column; gap: var(--space-5); text-align: center; align-items: center; padding: var(--space-8) var(--space-6); }
+.title { font-size: var(--text-2xl); }
+.eyebrow { font-size: var(--text-5xs); font-weight: var(--font-weight-bold); letter-spacing: var(--tracking-wider); color: var(--color-primary-ink); }
+.lead { color: var(--color-main-body-lighter); font-size: var(--text-xs); }
+.btn { width: 100%; }
+.note { font-size: var(--text-4xs); color: var(--color-text-muted); }
+.left { text-align: left; width: 100%; }
