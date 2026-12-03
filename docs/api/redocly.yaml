@@ -1,0 +1,5 @@
+extends:
+  - recommended
+rules:
+  # リポジトリにライセンスが未設定のため（ライセンスの決定は別件）
+  info-license: off

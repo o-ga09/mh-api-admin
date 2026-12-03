@@ -1,7 +1,18 @@
 # 管理画面 API（Go + GORM）
 
 MH-API の MySQL を読み書きする管理画面用の API。Next.js は UI に徹し、DB アクセスは Go が担う（[ADR-0003](../adr/0003-direct-production-mysql-access.md)、[ADR-0006](../adr/0006-db-access-via-go-gorm-functions.md)）。
-エンドポイントの仕様は [openapi.yaml](openapi.yaml)。
+エンドポイントの仕様は [openapi.yaml](openapi.yaml)。HTML 版は https://o-ga09.github.io/mh-api-admin/ で公開する（`main` へのマージ後。[.github/workflows/pages.yml](../../.github/workflows/pages.yml) が Redocly で生成して GitHub Pages にデプロイする。生成物はコミットしない）。
+
+## API ドキュメント（HTML）
+
+```sh
+# 検証（警告・エラーなし）
+npx @redocly/cli@2.87.0 lint docs/api/openapi.yaml --config docs/api/redocly.yaml
+# 単一の HTML を生成（_site/ は .gitignore 済み）
+npx @redocly/cli@2.87.0 build-docs docs/api/openapi.yaml --config docs/api/redocly.yaml -o _site/index.html
+```
+
+GitHub Pages の有効化は、リポジトリの Settings → Pages → Source を「GitHub Actions」にする（初回のみ）。
 
 Go は Next.js 16.5 の実験機能 **Go Route Handlers（`route.go`）** として、`app/api/admin/**/route.go` に置いている。URL は `/api/admin/...`。
 

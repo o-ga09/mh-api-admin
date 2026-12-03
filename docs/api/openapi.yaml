@@ -36,18 +36,23 @@ info:
   contact:
     name: o-ga09
 servers:
-  - url: http://localhost:3000
-    description: "Next.js（next dev / next start）の route.go。パスは `/api/admin` 配下"
+  - url: /
+    description: "Next.js アプリと同じオリジン（パスは `/api/admin` 配下）"
 security:
   - adminSignature: []
 tags:
   - name: health
+    description: 自身の DB 接続可否
   - name: data
+    description: データ種別（15 テーブル）の一覧・取得・作成・更新・論理削除
   - name: staging
+    description: 抽出結果の候補の一覧・承認・却下
   - name: audit
+    description: 書き込みの監査ログ
 paths:
   /api/admin/health:
     get:
+      operationId: getHealth
       tags: [health]
       summary: 自身の DB 接続可否（読み取り用接続の SELECT 1）
       responses:
@@ -63,6 +68,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
   /api/admin/resources:
     get:
+      operationId: listResources
       tags: [data]
       summary: 管理できるデータ種別と項目の定義（フォーム生成用）
       responses:
@@ -82,6 +88,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/type"
     get:
+      operationId: listData
       tags: [data]
       summary: 一覧（ページング・検索・フィルタ）
       parameters:
@@ -117,6 +124,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
     post:
+      operationId: createData
       tags: [data]
       summary: 作成（承認なし。UI の確認ダイアログのみ）
       description: 本番テーブルの INSERT と監査ログを 1 つのトランザクションで確定する。
@@ -137,6 +145,7 @@ paths:
       - $ref: "#/components/parameters/type"
       - $ref: "#/components/parameters/id"
     get:
+      operationId: getData
       tags: [data]
       summary: 取得
       parameters:
@@ -154,6 +163,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
     put:
+      operationId: updateData
       tags: [data]
       summary: 更新（渡した項目だけを更新する）
       description: |
@@ -172,6 +182,7 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
     delete:
+      operationId: deleteData
       tags: [data]
       summary: 論理削除（deleted_at を設定）
       responses:
@@ -181,6 +192,7 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
   /api/admin/staging:
     get:
+      operationId: listStaging
       tags: [staging]
       summary: ステージング（抽出結果の候補）の一覧
       parameters:
@@ -220,6 +232,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/id"
     get:
+      operationId: getStaging
       tags: [staging]
       summary: ステージングの取得
       responses:
@@ -235,6 +248,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/id"
     post:
+      operationId: approveStaging
       tags: [staging]
       summary: 承認（本番テーブルへ反映）
       description: |
@@ -256,6 +270,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/id"
     post:
+      operationId: rejectStaging
       tags: [staging]
       summary: 却下（本番テーブルは変更しない）
       requestBody:
@@ -279,6 +294,7 @@ paths:
         "422": { $ref: "#/components/responses/ValidationFailed" }
   /api/admin/audit:
     get:
+      operationId: listAudit
       tags: [audit]
       summary: 監査ログの一覧（新しい順）
       description: 書き込みごとの日時・操作者・対象テーブル・主キー・操作種別。差分は持たない。
