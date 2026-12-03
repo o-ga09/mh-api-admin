@@ -10,15 +10,16 @@
       ▼
 [Next.js 16.5 on Vercel（非公開）= UI]
       │  API Route 相当の Go 関数（[ADR-0006](adr/0006-db-access-via-go-gorm-functions.md)。Vercel での実行形態は実装前に確認）
-      ├──► TiDB（MH-API の本番 DB）          … データ管理・抽出結果の登録
+      ├──► Cloudflare Tunnel + Access（サービストークン）──► クラスタ内 MySQL（MH-API の本番 DB）… データ管理・抽出結果の登録
+      │        ※ Vercel の関数から MySQL（TCP）へ直接つなげるかは未確認（実装前チェックリスト）
       ├──► Cloudflare R2                      … 元画像・動画、画像素材
       ├──► Vertex AI                          … 抽出
       ├──► api.mh-api.com/v1/health ほか      … ヘルス（外形監視）
-      └──► Cloud Run / Cloud Monitoring API   … ヘルス（稼働基盤）
+      └──► k3s クラスタ上の mh-api の Pod / Deployment 状態 … ヘルス（稼働基盤。取得方法は実装前に確認）
 ```
 
 - 構成は「Next.js = UI、DB アクセス = Go（GORM）の関数」（[ADR-0006](adr/0006-db-access-via-go-gorm-functions.md)）。Vercel の Go ランタイムの実行形態・実行時間・接続管理は未確認で、実装前に公式ドキュメントで確認する（[実装前チェックリスト](03-pre-implementation-checklist.md)）
-- DB・R2・Google Cloud へのアクセスはすべてサーバー側（Go の関数、または Next.js のサーバー処理）で行い、ブラウザからは行わない
+- DB・R2・Vertex AI へのアクセスはすべてサーバー側（Go の関数、または Next.js のサーバー処理）で行い、ブラウザからは行わない
 - 認証の検証は各サーバー処理の入口で行う（画面の出し分けだけに頼らない）
 
 ## 2. 画面一覧
@@ -64,7 +65,7 @@
 
 1. フォーム入力 → サーバー側で検証（型・必須・長さ・業務 ID の一意性・外部キーの存在）
 2. 現在値との差分を画面に表示（F1-6）
-3. 確認操作で書き込み。書き込み用の接続は、この段階でのみ使う（[ADR-0003](adr/0003-direct-production-tidb-access.md)）
+3. 確認操作で書き込み。書き込み用の接続は、この段階でのみ使う（[ADR-0003](adr/0003-direct-production-mysql-access.md)）
 4. 書き込みはトランザクションにまとめる（親と関連テーブルを同時に更新するとき）
 5. `updated_at` を更新する。削除は `deleted_at` を設定する
 6. 監査ログに記録する（§3.3）
@@ -97,11 +98,11 @@
            元素材と候補を並べて表示 → オーナーが修正
                     │
         ▼
-  [ステージング]（TiDB 内の管理画面専用スキーマ）
+  [ステージング]（MySQL 内の管理画面専用スキーマ）
    承認 / 却下
         │ 承認
         ▼
-  検証 → 本番 TiDB へ登録（Write 用接続）
+  検証 → 本番 MySQL へ登録（Write 用接続）
 ```
 
 ### 4.1 抽出ジョブの状態
@@ -113,7 +114,7 @@
 - ジョブ: id、素材の R2 キー、素材の種類（画像 / 動画）、対象テーブル（下記）、状態、使用モデル（`gemini-4-hydrogen`）、作成日時
 - 抽出対象テーブル: 最初から §3.1 の全データ種別（monster, item, field, product, part, music, tribe, weakness, ranking, weapon, skill / skill_level, armor ほか）に対応する（[ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md)）。素材ごとの JSON スキーマは、実装時に DB テーブル（`db/migrations`）から導出する
 - 候補: ジョブ id、抽出した JSON、修正後の JSON、検証エラー
-- ステージングの保存先は、同じ TiDB クラスタ内の管理画面専用スキーマ（[ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md)）。テーブル定義は実装時に決める。監査ログの保存先は同じ管理画面専用スキーマ（§3.3）
+- ステージングの保存先は、同じ MySQL サーバー内の管理画面専用スキーマ（[ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md)）。テーブル定義は実装時に決める。監査ログの保存先は同じ管理画面専用スキーマ（§3.3）
 - 手入力の CRUD はステージングを通さず、確認ダイアログ（差分表示）のみで書き込む
 
 ### 4.3 登録時の検証
@@ -129,23 +130,22 @@
 | 区分 | 項目 | 取得方法（案） | 表示 |
 |---|---|---|---|
 | API | `api.mh-api.com` の死活・応答時間（`GET /v1/health`） | HTTP。ステータスと応答時間 | 状態、応答時間 |
-| DB | 本番 TiDB への接続可否 | `SELECT 1`（読み取り用接続） | 状態 |
+| DB | 本番 DB（MySQL）への接続可否 | `SELECT 1`（読み取り用接続） | 状態 |
 | ストレージ | R2 への到達可否 | バケットへの HEAD / List | 状態 |
-| 実行基盤 | Cloud Run 本番サービスの稼働状態 | Cloud Run Admin API（Ready 状態） | 正常 / 異常のみ |
+| 実行基盤 | `mh-api` namespace の Pod / Deployment の状態 | 取得方法は実装前に確認（候補: 読み取り専用 ServiceAccount による Kubernetes API、Prometheus の `up` メトリクスなど。決め打ちしない） | 正常 / 異常のみ |
 
 **後続フェーズ**（初期フェーズでは作らない）
 
 | 区分 | 項目 | 取得方法（案） |
 |---|---|---|
 | API | `/v1/health/db`、代表的な参照 API（例: `/v1/monsters`）、LP（`https://mh-api.com/`） | HTTP |
-| 実行基盤 | リクエスト数・エラー率・レイテンシなどの詳細メトリクス、リビジョン | Cloud Monitoring |
+| 実行基盤 | リクエスト数・エラー率・レイテンシなどの詳細メトリクス、リビジョン | 取得方法は実装前に確認（infra には Prometheus の ServiceMonitor がある） |
 | AI | Vertex AI の状態 | 軽量なリクエストの成否、または Google Cloud のステータス |
-| GCP | Secret Manager、Artifact Registry など MH-API が使うサービス | Service Health か各 API の疎通 |
 
 - 判定: 最小限では 正常 / 異常 の2段階。「遅い（しきい値超え）」の3段階目としきい値は後続フェーズ
 - 取得: Vercel Cron（5 分間隔）で状態を取得し、結果を保存して画面に出す。通知は行わない（画面表示のみ）
 - 履歴: 取得結果は管理画面専用スキーマに保存する（本番の MH-API スキーマには混ぜない）。保持期間は実装時に決める
-- 本番 Cloud Run のサービス名と状態取得に必要な IAM 権限は、[実装前チェックリスト](03-pre-implementation-checklist.md) で確認する
+- Pod / Deployment の状態の取得方法（読み取り権限の持たせ方、公開経路）は、[実装前チェックリスト](03-pre-implementation-checklist.md) で確認する
 
 ## 6. 認証・認可
 
@@ -160,6 +160,6 @@
 | 区分 | 変数（仮称） |
 |---|---|
 | 認証 | Google OAuth クライアント ID / シークレット、セッション秘密鍵、許可リスト |
-| DB | TiDB の読み取り用 / 書き込み用の接続情報 |
+| DB | MySQL の読み取り用 / 書き込み用の接続情報、Cloudflare Access のサービストークン（Client ID / Secret） |
 | R2 | アカウント ID、アクセスキー、シークレット、バケット名 |
-| Google Cloud | プロジェクト ID、リージョン、サービスアカウント認証（Vercel から Vertex AI・Cloud Run API を呼ぶ認証方式は実装時に決める） |
+| Google Cloud（Vertex AI） | プロジェクト ID、リージョン、認証情報（Vercel から Vertex AI を呼ぶ認証方式は実装時に決める） |
