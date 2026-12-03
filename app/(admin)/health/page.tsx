@@ -42,8 +42,8 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
             rows={deployments}
             rowKey={(d) => d.name}
             columns={[
-              { key: "n", header: "名前", cell: (d) => <span className="mono">{d.name}</span> },
-              { key: "r", header: "Ready", cell: (d) => `${d.ready} / ${d.desired}` },
+              { key: "n", header: "名前", cell: (d) => <span className="mono" style={{ whiteSpace: "nowrap" }}>{d.name}</span> },
+              { key: "r", header: "Ready", cell: (d) => <span style={{ whiteSpace: "nowrap" }}>{d.ready} / {d.desired}</span> },
               { key: "s", header: "状態", cell: (d) => <StatusBadge status={healthKind(d.status)} /> },
               { key: "note", header: "備考", cell: (d) => d.note ?? <span className="muted">—</span> },
             ]}

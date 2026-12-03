@@ -1,4 +1,4 @@
-.header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; margin-bottom: var(--space-6); }
+.header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; }
 .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; font-size: var(--text-4xs); color: var(--color-text-muted); margin-bottom: 0.4rem; }
 .crumbs a { color: var(--color-text-muted); }
 .crumbs a:hover { color: var(--color-link-text); }

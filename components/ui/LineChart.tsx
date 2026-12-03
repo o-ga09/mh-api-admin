@@ -2,8 +2,8 @@ import type { HealthSample } from "@/lib/data";
 
 /** 応答時間の折れ線。色はトークン変数。値は aria-label と下の表で読めるようにする */
 export function LineChart({ samples, height = 140, label }: { samples: HealthSample[]; height?: number; label: string }) {
-  const width = 640;
-  const pad = { l: 36, r: 8, t: 8, b: 20 };
+  const width = 1100;
+  const pad = { l: 36, r: 20, t: 8, b: 20 };
   const values = samples.map((s) => s.responseMs ?? 0);
   const max = Math.max(...values, 100);
   const ceil = Math.ceil(max / 100) * 100;
@@ -27,7 +27,7 @@ export function LineChart({ samples, height = 140, label }: { samples: HealthSam
       <path d={area} fill="var(--color-primary-bg)" opacity="0.8" />
       <path d={path} fill="none" stroke="var(--color-primary-ink)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
       {samples.map((s, i) => (i % 6 === 0 || i === samples.length - 1 ? (
-        <text key={s.at} x={x(i)} y={height - 5} textAnchor="middle" fontSize="10" fill="var(--color-text-muted)">
+        <text key={s.at} x={x(i)} y={height - 5} textAnchor={i === samples.length - 1 ? "end" : "middle"} fontSize="10" fill="var(--color-text-muted)">
           {hhmm(s.at)}
         </text>
       ) : null))}

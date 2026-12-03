@@ -24,6 +24,7 @@
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
+  white-space: nowrap;
   font-size: var(--text-xs);
   font-weight: var(--font-weight-bold);
 }

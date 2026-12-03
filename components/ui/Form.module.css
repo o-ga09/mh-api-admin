@@ -52,7 +52,7 @@ select.control { appearance: none; padding-right: 2.25rem; background-image: lin
   width: 22px;
   height: 22px;
   border-radius: var(--radius-full);
-  background: #fff;
+  background: var(--color-switch-thumb);
   box-shadow: var(--shadow-sm), var(--shadow-gloss);
   transition: left 0.15s var(--ease-in-out);
 }

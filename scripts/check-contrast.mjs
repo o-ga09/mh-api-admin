@@ -11,7 +11,8 @@ const blocks = [];
 for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
   const vars = {};
   for (const d of m[2].matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) vars[d[1]] = d[2].trim();
-  blocks.push({ selector: m[1].trim(), vars });
+  // カンマ区切りのセレクタは別ブロックとして扱う
+  for (const sel of m[1].split(",")) blocks.push({ selector: sel.trim(), vars });
 }
 
 const PALETTES = ["a", "b", "c"];

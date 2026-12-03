@@ -44,7 +44,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
       <div className="grid-2">
         <Card flush>
-          <CardHeader title="直近の抽出ジョブ" description="最新 5 件" actions={<ButtonLink variant="small" href="/extract/jobs">すべて見る</ButtonLink>} />
+          <CardHeader title="直近の抽出ジョブ" description="最新 5 件" actions={<ButtonLink variant="small" size="sm" href="/extract/jobs">すべて見る</ButtonLink>} />
           {jobs.length === 0 ? (
             <EmptyState emoji="📷" title="抽出ジョブはまだありません" actions={<ButtonLink variant="brand" size="sm" href="/extract/upload">素材をアップロード</ButtonLink>}>
               画像・動画をアップロードすると、ここに進行状況が出ます。
@@ -80,7 +80,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             </Card>
           </div>
           <Card flush>
-            <CardHeader title="最近の書き込み" description="監査ログの最新 4 件" actions={<ButtonLink variant="small" href="/audit">監査ログ</ButtonLink>} />
+            <CardHeader title="最近の書き込み" description="監査ログの最新 4 件" actions={<ButtonLink variant="small" size="sm" href="/audit">監査ログ</ButtonLink>} />
             <DataTable
               caption="最近の書き込み"
               compact

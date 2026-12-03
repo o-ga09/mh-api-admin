@@ -14,7 +14,9 @@
    ============================================================ */
 
 /* ---------- A / ライト（既定） ---------- */
-:root {
+/* [data-palette="a"] は、パレット見本（ThemeSwitcher）が他パターンの中で A を描くために必要 */
+:root,
+[data-palette="a"] {
   color-scheme: light;
 
   /* surfaces */
@@ -86,6 +88,7 @@
   --color-nav-border: var(--color-border);
 
   --color-scrim: rgba(0, 0, 0, 0.4);
+  --color-switch-thumb: #ffffff;
   --bg-gradient-primary-strong: linear-gradient(135deg, var(--color-primary-bg), var(--color-primary-bg-darker));
 }
 
