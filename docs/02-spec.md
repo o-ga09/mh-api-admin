@@ -8,8 +8,8 @@
 [オーナーのブラウザ]
       │ HTTPS（Google ログイン）
       ▼
-[Next.js 16.5 on Vercel（非公開）]
-      │  Server Components / Route Handler / Server Action
+[Next.js 16.5 on Vercel（非公開）= UI]
+      │  API Route 相当の Go 関数（[ADR-0006](adr/0006-db-access-via-go-gorm-functions.md)。Vercel での実行形態は未確認 Q16）
       ├──► TiDB（MH-API の本番 DB）          … データ管理・抽出結果の登録
       ├──► Cloudflare R2                      … 元画像・動画、画像素材
       ├──► Vertex AI                          … 抽出
@@ -17,7 +17,8 @@
       └──► Cloud Run / Cloud Monitoring API   … ヘルス（稼働基盤）
 ```
 
-- DB・R2・Google Cloud へのアクセスはすべてサーバー側（Server Component / Route Handler / Server Action）で行う
+- 構成は「Next.js = UI、DB アクセス = Go（GORM）の関数」（[ADR-0006](adr/0006-db-access-via-go-gorm-functions.md)）。Vercel の Go ランタイムの実行形態・実行時間・接続管理は未確認で、実装前に公式ドキュメントで確認する（Q16）
+- DB・R2・Google Cloud へのアクセスはすべてサーバー側（Go の関数、または Next.js のサーバー処理）で行い、ブラウザからは行わない
 - 認証の検証は各サーバー処理の入口で行う（画面の出し分けだけに頼らない）
 
 ## 2. 画面一覧
@@ -34,7 +35,7 @@
 | S7 | 抽出ジョブ一覧 | `/extract/jobs` | ジョブの状態・失敗理由・再実行 | F3-5 |
 | S8 | 抽出結果レビュー | `/extract/jobs/[id]` | 元素材と抽出結果を並べて表示。修正・承認・却下 | F3-3, F3-4 |
 | S9 | 承認待ち（ステージング） | `/staging` | 本番反映前の抽出結果の一覧・承認・却下・反映操作 | F3-4 |
-| S10 | 監査ログ | `/audit` | 書き込み履歴（採用する場合） | 未決 Q3 |
+| S10 | 監査ログ | `/audit` | 書き込み履歴（日時・操作者・対象・操作種別）の一覧 | §3.3 |
 
 ## 3. データ管理
 
@@ -66,9 +67,18 @@
 3. 確認操作で書き込み。書き込み用の接続は、この段階でのみ使う（[ADR-0003](adr/0003-direct-production-tidb-access.md)）
 4. 書き込みはトランザクションにまとめる（親と関連テーブルを同時に更新するとき）
 5. `updated_at` を更新する。削除は `deleted_at` を設定する
-6. （採用する場合）監査ログに記録する
+6. 監査ログに記録する（§3.3）
 
 注意: MH-API 本体の参照クエリは `deleted_at` を考慮している前提。管理画面側でも論理削除済みの行を既定で隠し、切り替えで表示できるようにする。
+
+### 3.3 監査ログ（最低限）
+
+**オーナー確認待ち**（最低限の定義はこの案で記載している。確定ではない）。
+
+- 書き込み操作ごとに、次を管理画面専用スキーマの監査テーブルに記録する: 日時、操作者（Google アカウント）、対象テーブル、主キー、操作種別（作成 / 更新 / 削除）
+- 変更前後の値（差分）は取らない
+- 差分の記録、抽出結果の承認操作の詳細などへの拡張は将来の課題
+- 監査テーブルは MH-API 本体のスキーマには置かない（ステージングと同じ管理画面専用スキーマ）
 
 ## 4. 抽出フロー
 
@@ -103,7 +113,7 @@
 - ジョブ: id、素材の R2 キー、素材の種類（画像 / 動画）、対象テーブル（下記）、状態、使用モデル（`gemini-4-hydrogen`）、作成日時
 - 抽出対象テーブル: 最初から §3.1 の全データ種別（monster, item, field, product, part, music, tribe, weakness, ranking, weapon, skill / skill_level, armor ほか）に対応する（[ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md)）。素材ごとの抽出項目・JSON スキーマは未決（Q10）
 - 候補: ジョブ id、抽出した JSON、修正後の JSON、検証エラー
-- ステージングの保存先は、同じ TiDB クラスタ内の管理画面専用スキーマ（[ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md)）。テーブル定義は実装時に決める。監査ログの保存先は未決（Q3）
+- ステージングの保存先は、同じ TiDB クラスタ内の管理画面専用スキーマ（[ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md)）。テーブル定義は実装時に決める。監査ログの保存先は同じ管理画面専用スキーマ（§3.3）
 - 手入力の CRUD はステージングを通さず、確認ダイアログ（差分表示）のみで書き込む
 
 ### 4.3 登録時の検証
@@ -114,21 +124,28 @@
 
 ## 5. ヘルス項目
 
+**最小限（初期フェーズ。オーナー確認待ち。最小限の定義はこの案で記載している）**
+
 | 区分 | 項目 | 取得方法（案） | 表示 |
 |---|---|---|---|
-| API | `GET https://api.mh-api.com/v1/health` | HTTP。ステータスと応答時間 | 状態、応答時間、履歴 |
-| API | `GET https://api.mh-api.com/v1/health/db` | 同上 | 同上 |
-| API | 代表的な参照 API（例: `/v1/monsters`） | HTTP。ステータス・応答時間 | 同上 |
-| LP | `https://mh-api.com/` | HTTP | 状態 |
-| DB | TiDB | `SELECT 1` の往復時間（読み取り用接続） | 状態、応答時間 |
-| ストレージ | Cloudflare R2 | バケットへの HEAD / List | 状態、応答時間 |
-| 実行基盤 | Cloud Run（API / MCP / agent） | Cloud Run Admin API（サービスの Ready 状態、リビジョン）、Cloud Monitoring（リクエスト数・エラー率・レイテンシ） | 状態、直近のエラー率 |
-| AI | Vertex AI | 軽量なリクエストの成否、または Google Cloud のステータス | 状態 |
-| GCP | Secret Manager、Artifact Registry など MH-API が使うサービス | Google Cloud のサービス状態（Service Health）か各 API の疎通 | 状態 |
+| API | `api.mh-api.com` の死活・応答時間（`GET /v1/health`） | HTTP。ステータスと応答時間 | 状態、応答時間 |
+| DB | 本番 TiDB への接続可否 | `SELECT 1`（読み取り用接続） | 状態 |
+| ストレージ | R2 への到達可否 | バケットへの HEAD / List | 状態 |
+| 実行基盤 | Cloud Run 本番サービスの稼働状態 | Cloud Run Admin API（Ready 状態） | 正常 / 異常のみ |
 
-- 判定: 正常 / 遅い（しきい値超え）/ 異常（失敗）の3段階（しきい値は未決）
+**後続フェーズ**（初期フェーズでは作らない）
+
+| 区分 | 項目 | 取得方法（案） |
+|---|---|---|
+| API | `/v1/health/db`、代表的な参照 API（例: `/v1/monsters`）、LP（`https://mh-api.com/`） | HTTP |
+| 実行基盤 | リクエスト数・エラー率・レイテンシなどの詳細メトリクス、リビジョン | Cloud Monitoring |
+| AI | Vertex AI の状態 | 軽量なリクエストの成否、または Google Cloud のステータス |
+| GCP | Secret Manager、Artifact Registry など MH-API が使うサービス | Service Health か各 API の疎通 |
+| 通知 | 異常の通知 | 手段は未決（Q2） |
+
+- 判定: 最小限では 正常 / 異常 の2段階。「遅い（しきい値超え）」の3段階目としきい値は後続フェーズ
 - 履歴: 取得結果の保存先と保持期間は未決（本番 TiDB に混ぜない案が有力）
-- 通知手段は未決（Q2）
+- 本番 Cloud Run のサービス名と必要な IAM 権限は未解決（Q9）
 
 ## 6. 認証・認可
 

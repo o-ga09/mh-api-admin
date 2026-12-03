@@ -24,3 +24,4 @@
 | [0003](0003-direct-production-tidb-access.md) | 本番 TiDB に直結し、Read / Write の接続を分ける案を取る | accepted | 2026-12-03 |
 | [0004](0004-vertex-ai-extraction-with-staging.md) | Vertex AI でゲーム画像・動画からデータを抽出し、ステージング承認を挟む | accepted | 2026-12-03 |
 | [0005](0005-store-source-media-in-r2.md) | 抽出元の画像・動画は Cloudflare R2 に保管する | accepted | 2026-12-03 |
+| [0006](0006-db-access-via-go-gorm-functions.md) | DB アクセスは Go + GORM の関数で行い、Next.js は UI に徹する | accepted | 2026-12-03 |

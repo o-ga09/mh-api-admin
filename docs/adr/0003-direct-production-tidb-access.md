@@ -32,7 +32,7 @@ Chosen option: "本番 TiDB に直結し、Read 用と Write 用の接続を分�
 - 管理画面専用のステージング用スキーマ（[ADR-0004](0004-vertex-ai-extraction-with-staging.md)）への書き込みも、Write 用ユーザーに権限を与えて行う
 - DDL 権限は持たせない（スキーマ変更は MH-API 側のマイグレーション）
 - 書き込みはトランザクションにまとめ、論理削除（`deleted_at`）を基本とする
-- ORM / DB クライアントは未決（[99-open-questions.md](../99-open-questions.md) Q5）。TiDB は MySQL 互換のため MySQL ドライバを使う前提
+- DB クライアントは Go + GORM（[ADR-0006](0006-db-access-via-go-gorm-functions.md)）。TiDB は MySQL 互換のため MySQL ドライバを使う
 - バックアップ・復元手段は未決（Q8）
 - Read / Write の接続分離は、DB ユーザーを2つに分ける方式で決定した（オーナー承認 2026-12-03。[99-open-questions.md](../99-open-questions.md) Q6 を解決済みへ移動）。TiDB での権限付与（GRANT）の手順は実装時に決める
 
