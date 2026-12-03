@@ -1,0 +1,54 @@
+# docs/api/openapi.yaml を Redocly で単一の HTML にして GitHub Pages に公開する。
+# 公開 URL: https://o-ga09.github.io/mh-api-admin/
+# 生成物（HTML）はコミットしない。デプロイは main でのみ行う（手動実行を他のブランチで行った場合は、lint とビルドの確認だけ）。
+name: Publish API docs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/api/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  REDOCLY_CLI_VERSION: "2.87.0"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: "22"
+      - name: Lint OpenAPI
+        run: npx --yes @redocly/cli@${REDOCLY_CLI_VERSION} lint docs/api/openapi.yaml --config docs/api/redocly.yaml --format=github-actions
+      - name: Build HTML
+        run: |
+          mkdir -p _site
+          npx --yes @redocly/cli@${REDOCLY_CLI_VERSION} build-docs docs/api/openapi.yaml --config docs/api/redocly.yaml -o _site/index.html
+      - uses: actions/configure-pages@v6.0.0
+      - uses: actions/upload-pages-artifact@v5.0.0
+        with:
+          path: _site
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5.0.1

@@ -1,6 +1,6 @@
 # mh-api-admin
 
-MH-API 管理画面（個人用）。設計は [docs/](docs/README.md) を参照。
+MH-API 管理画面（個人用）。設計は [docs/](docs/README.md) を参照。API 仕様（OpenAPI）は [公開ドキュメント](https://o-ga09.github.io/mh-api-admin/)（`main` へのマージ後に GitHub Pages で公開）。
 
 > 現状はデザイン・UI の実装のみ。データはすべて固定のモックで、DB・認証・R2・Vertex AI・k8s には接続しない。
 

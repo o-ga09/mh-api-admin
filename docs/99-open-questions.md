@@ -31,5 +31,5 @@
 | Q7 | 本番の実スキーマ確認（列名の誤字の表示名の扱いを含む） |
 | Q9（残り） | Pod / Deployment の状態の取得方法 |
 | Q10（残り） | `gemini-4-hydrogen` のモデル ID とリージョン提供 |
-| Q16 | Vercel の Go ランタイムの実行形態・実行時間・DB 接続管理 |
+| Q16 | Vercel 上での `route.go`（Go Route Handlers）の対応・実行時間・DB 接続管理 |
 | （新規） | Vercel から MySQL へ Cloudflare Tunnel 経由で直接つなげるか、MH-API の実際の接続先 DB の実体 |

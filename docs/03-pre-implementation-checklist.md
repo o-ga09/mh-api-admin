@@ -23,11 +23,13 @@
   - [ ] 利用可能なリージョン
   - [ ] 動画・画像入力と structured output（JSON スキーマ指定）への対応
   - [ ] 入力トークン上限（動画の長さの目安に使う）
-- [ ] **Vercel の Go ランタイム**: 公式ドキュメントで、次を確認する（[ADR-0006](adr/0006-db-access-via-go-gorm-functions.md)）。結果次第で ADR-0006 を見直す
-  - [ ] 実行形態（`api/` 配下の Go 関数など）
-  - [ ] 実行時間の上限（抽出ジョブの同期実装に収まるか。[ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md)）
-  - [ ] サーバーレスでの DB 接続管理（接続数、コールドスタート、クラスタ内 MySQL の接続上限）
+- [ ] **Vercel が `route.go`（Go Route Handlers）をサポートしているか**: [ADR-0006](adr/0006-db-access-via-go-gorm-functions.md) は Next.js 16.5 の実験機能 `route.go` を使う。ブログ（[Native Languages in Next.js](https://nextjs.org/blog/native-languages-in-nextjs)）は、セルフホスト（`next start` / `output: 'standalone'`）は可能と書く一方、ホスティング側の対応は Adapters API で設計中で未決定としており、Vercel での動作は記載がない。Vercel の公式ドキュメント・Adapters API の仕様で確認する。結果次第で ADR-0006 を見直す（Vercel で動かない場合は、Next.js アプリごと自宅クラスタに `next start` / `standalone` で置く）
+  - [ ] Vercel のビルドで `experimental.goRoutes` と Go のツールチェーンが使えるか。**このプロジェクトの `go.mod` は Go 1.26 以上を要求する**（Echo v5。ADR-0006）
+  - [ ] デプロイ後に `route.go` が実行できるか（実行形態、リージョン、非対応の場合の挙動）
+  - [ ] 実行時間の上限（`const MaxDuration` の扱い。抽出ジョブの同期実装に収まるか。[ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md)）
+  - [ ] サーバーレスでの DB 接続管理（接続数、コールドスタート、クラスタ内 MySQL の接続上限）。全 `route.go` は 1 つの Go プロセスで動く（`next build` の仕様）
   - [ ] Vercel Cron（5 分間隔）の利用条件（プランによる制限）
+  - [ ] `route.go` の実験機能としての扱い（Next.js のメジャー / マイナー更新での仕様変更。stable になる時期）
 
 ## 実装時に決める細目
 

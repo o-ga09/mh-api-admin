@@ -1,0 +1,522 @@
+openapi: 3.0.3
+info:
+  title: MH-API 管理画面 API
+  version: 0.1.0
+  description: |
+    管理画面（Next.js）から MH-API の MySQL を読み書きするための Go + GORM の API。Next.js の Go Route Handlers（`app/api/admin/**/route.go`、実験機能）として動く。
+    ADR-0003 / ADR-0006 に従う。Next.js が UI、DB アクセスはこの API。
+
+    ## 認証
+    Next.js が Google ログインで検証した結果を、共有シークレットで署名して渡す。
+    すべてのエンドポイントで、次の 4 ヘッダーが必要。
+
+    | ヘッダー | 内容 |
+    |---|---|
+    | `X-Admin-Sub` | Google の `sub` |
+    | `X-Admin-Email` | 検証済みのメールアドレス |
+    | `X-Admin-Timestamp` | 署名時刻（UNIX 秒）。サーバー時刻との差が `AUTH_MAX_SKEW`（既定 5 分）を超えると拒否 |
+    | `X-Admin-Signature` | `hex(HMAC-SHA256(AUTH_SHARED_SECRET, "v1\n{ts}\n{sub}\n{email}\n{METHOD}\n{canonical-target}"))` |
+
+    `canonical-target` は、パス（デコード済み）に、キー昇順に並べたクエリ（同じキーは出現順）を `?k=v&k=v` とつないだもの。キーと値は、非予約文字（`A-Z a-z 0-9 - _ . ~`）以外の全バイトを `%XX`（16 進は大文字、UTF-8）にエンコードする（空白は `%20`）。例: `/api/admin/audit?actor=a%20b&from=2020-01-01T00%3A00%3A00Z`。Next.js はクエリを再エンコードして Go に渡すため、受け取った文字列ではなくこの正規形で署名する（エンコードの違いは影響しない）。
+
+    署名が正しくても、メールアドレスまたは sub が許可リスト（`ALLOWED_EMAILS` / `ALLOWED_SUBS`）になければ 403。
+    署名が不正・期限切れ・ヘッダー欠落は 401。本文は署名に含めない。
+
+    ## 入力エラー
+    リクエストの束縛（Echo の `c.Bind`）で型が合わない（`page=abc`、不正な JSON、数字でない `{id}` など）と 400、検証（validator）で値が範囲外（`pageSize=101`、`operation=drop`、`values` がない、`{id}` が 0 など）と 422（`error.fields` に項目名）。本文を送るリクエストは `Content-Type: application/json` が必要。本文は 1 MiB まで（超過は 413）。全応答に `X-Request-Id` が付き、エラー本文の `requestId` にも入る。
+
+    ## 値の表現
+    項目名（`values` のキー）は API 上の名前。MH-API の列名の誤字は API では直している
+    （`weapon.rarerity`→`rarity`、`weapon.shapness`→`sharpness`、`part.decription`→`description`、`weakness.aprt_id`→`part_id`）。
+    本番の列は varchar が多く、`weapon.rarity` は `"レア8"`、`weapon.attack` は `"288"` のように文字列で持つ（MH-API のデータに合わせる）。
+    整数なのは `armor` の防御力・耐性と `skill_level.level` のみ。
+
+    ## 削除
+    削除は論理削除（`deleted_at`）。一覧・取得は既定で削除済みを隠し、`includeDeleted=true` で含める。
+  contact:
+    name: o-ga09
+servers:
+  - url: /
+    description: "Next.js アプリと同じオリジン（パスは `/api/admin` 配下）"
+security:
+  - adminSignature: []
+tags:
+  - name: health
+    description: 自身の DB 接続可否
+  - name: data
+    description: データ種別（15 テーブル）の一覧・取得・作成・更新・論理削除
+  - name: staging
+    description: 抽出結果の候補の一覧・承認・却下
+  - name: audit
+    description: 書き込みの監査ログ
+paths:
+  /api/admin/health:
+    get:
+      operationId: getHealth
+      tags: [health]
+      summary: 自身の DB 接続可否（読み取り用接続の SELECT 1）
+      responses:
+        "200":
+          description: "結果。DB に届かなくても 200 で `status: error` を返す"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  db: { $ref: "#/components/schemas/HealthResult" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/admin/resources:
+    get:
+      operationId: listResources
+      tags: [data]
+      summary: 管理できるデータ種別と項目の定義（フォーム生成用）
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  resources:
+                    type: array
+                    items: { $ref: "#/components/schemas/Resource" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/admin/data/{type}:
+    parameters:
+      - $ref: "#/components/parameters/type"
+    get:
+      operationId: listData
+      tags: [data]
+      summary: 一覧（ページング・検索・フィルタ）
+      parameters:
+        - name: q
+          in: query
+          description: 検索対象項目（`/resources` の `searchable`）の部分一致
+          schema: { type: string }
+        - name: filter.{field}
+          in: query
+          description: 項目の完全一致（例 `filter.monster_id=m1`）。未知の項目は 400
+          schema: { type: string }
+        - name: includeDeleted
+          in: query
+          schema: { type: boolean, default: false }
+        - name: sort
+          in: query
+          description: 項目名。先頭 `-` で降順。既定は `id` 昇順
+          schema: { type: string }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RecordPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      operationId: createData
+      tags: [data]
+      summary: 作成（承認なし。UI の確認ダイアログのみ）
+      description: 本番テーブルの INSERT と監査ログを 1 つのトランザクションで確定する。
+      requestBody: { $ref: "#/components/requestBodies/Values" }
+      responses:
+        "201":
+          description: 作成した行
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Record" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+  /api/admin/data/{type}/{id}:
+    parameters:
+      - $ref: "#/components/parameters/type"
+      - $ref: "#/components/parameters/id"
+    get:
+      operationId: getData
+      tags: [data]
+      summary: 取得
+      parameters:
+        - name: includeDeleted
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Record" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      operationId: updateData
+      tags: [data]
+      summary: 更新（渡した項目だけを更新する）
+      description: |
+        業務 ID（`monster_id` など）は変更できない（同じ値なら無視）。
+        必須項目を null にはできない。論理削除済みの行は更新できない（404）。
+      requestBody: { $ref: "#/components/requestBodies/Values" }
+      responses:
+        "200":
+          description: 更新後の行
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Record" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+    delete:
+      operationId: deleteData
+      tags: [data]
+      summary: 論理削除（deleted_at を設定）
+      responses:
+        "204": { description: 削除した }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/admin/staging:
+    get:
+      operationId: listStaging
+      tags: [staging]
+      summary: ステージング（抽出結果の候補）の一覧
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/StagingStatus" }
+        - name: resource
+          in: query
+          schema: { type: string }
+        - name: jobId
+          in: query
+          schema: { type: string }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: OK（新しい順）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/StagingItem" }
+                  total: { type: integer, format: int64 }
+                  page: { type: integer }
+                  pageSize: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/admin/staging/{id}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      operationId: getStaging
+      tags: [staging]
+      summary: ステージングの取得
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StagingItem" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/admin/staging/{id}/approve:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    post:
+      operationId: approveStaging
+      tags: [staging]
+      summary: 承認（本番テーブルへ反映）
+      description: |
+        `corrected`（なければ `extracted`）を、手入力と同じ検証・書き込み経路（§3.2）で本番へ反映する。
+        本番テーブルの更新・監査ログ・ステージングの状態更新（`registered`）を 1 つのトランザクションで確定する。
+        検証に失敗したら 422 で、何も変更しない（`pending` のまま）。`pending` 以外は 409。
+      responses:
+        "200":
+          description: "反映後のステージング（`status: registered`、`appliedId` に本番の行 id）"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StagingItem" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+  /api/admin/staging/{id}/reject:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    post:
+      operationId: rejectStaging
+      tags: [staging]
+      summary: 却下（本番テーブルは変更しない）
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 500 }
+      responses:
+        "200":
+          description: "却下後のステージング（`status: rejected`）"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StagingItem" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+  /api/admin/audit:
+    get:
+      operationId: listAudit
+      tags: [audit]
+      summary: 監査ログの一覧（新しい順）
+      description: 書き込みごとの日時・操作者・対象テーブル・主キー・操作種別。差分は持たない。
+      parameters:
+        - name: table
+          in: query
+          schema: { type: string }
+        - name: operation
+          in: query
+          schema: { type: string, enum: [create, update, delete] }
+        - name: actor
+          in: query
+          description: 操作者の email または sub（完全一致）
+          schema: { type: string }
+        - name: from
+          in: query
+          description: RFC 3339。この時刻以降
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          description: RFC 3339。この時刻より前
+          schema: { type: string, format: date-time }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/AuditEntry" }
+                  total: { type: integer, format: int64 }
+                  page: { type: integer }
+                  pageSize: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+components:
+  securitySchemes:
+    adminSignature:
+      type: apiKey
+      in: header
+      name: X-Admin-Signature
+      description: 説明の「認証」を参照（`X-Admin-Sub` / `X-Admin-Email` / `X-Admin-Timestamp` も必須）
+  parameters:
+    type:
+      name: type
+      in: path
+      required: true
+      description: データ種別（テーブル名）
+      schema:
+        type: string
+        enum: [monster, item, field, product, part, music, tribe, weakness, ranking, weapon, skill, skill_level, armor, armor_skill, armor_required_item]
+    id:
+      name: id
+      in: path
+      required: true
+      description: 行の主キー `id`（業務 ID ではない）
+      schema: { type: integer, format: int64, minimum: 1 }
+  requestBodies:
+    Values:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [values]
+            properties:
+              values:
+                type: object
+                additionalProperties: true
+                description: 項目名 → 値。項目は `/api/admin/resources` を参照
+          example:
+            values: { monster_id: m1, name: リオレウス, name_en: Rathalos }
+  responses:
+    BadRequest:
+      description: 入力の形が不正（未知のフィルタ項目、不正なページ指定、JSON が壊れているなど）
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: 署名がない・不正・期限切れ
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: 署名は正しいが、許可リストにないアカウント
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: データ種別・行がない（論理削除済みを含む）
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Conflict:
+      description: 現在の状態では実行できない（承認済みを再承認するなど）
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    ValidationFailed:
+      description: 検証エラー（型・必須・長さ・業務 ID の一意性・参照先の存在・業務 ID の不変）
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example:
+            error:
+              code: validation_failed
+              message: 入力に誤りがあります
+              fields:
+                - { field: monster_id, message: 既に使われている ID です }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum: [bad_request, unauthorized, forbidden, not_found, conflict, validation_failed, internal]
+            message: { type: string }
+            fields:
+              type: array
+              items:
+                type: object
+                properties:
+                  field: { type: string }
+                  message: { type: string }
+    HealthResult:
+      type: object
+      properties:
+        status: { type: string, enum: [ok, error] }
+        responseMs: { type: integer, format: int64 }
+        checkedAt: { type: string, format: date-time }
+        error: { type: string }
+    Resource:
+      type: object
+      properties:
+        name: { type: string, example: monster }
+        label: { type: string, example: モンスター }
+        businessId: { type: string, example: monster_id, description: 業務 ID の項目名。なければ省略 }
+        nameField: { type: string }
+        fields:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              label: { type: string }
+              type: { type: string, enum: [string, text, int] }
+              required: { type: boolean }
+              maxLength: { type: integer }
+              min: { type: integer }
+              digits: { type: boolean, description: 文字列だが数字のみ }
+              searchable: { type: boolean }
+              refTo: { type: string, example: monster.monster_id, description: 参照先（書き込み時に存在を確認） }
+    Record:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        values:
+          type: object
+          additionalProperties: true
+        createdAt: { type: string, format: date-time, nullable: true }
+        updatedAt: { type: string, format: date-time, nullable: true }
+        deletedAt: { type: string, format: date-time, nullable: true }
+    RecordPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Record" }
+        total: { type: integer, format: int64 }
+        page: { type: integer }
+        pageSize: { type: integer }
+    StagingStatus:
+      type: string
+      enum: [pending, registered, rejected]
+    StagingItem:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        jobId: { type: string }
+        resource: { type: string }
+        operation: { type: string, enum: [create, update] }
+        targetId: { type: integer, format: int64, nullable: true, description: update のとき対象行の id }
+        extracted: { type: object, additionalProperties: true, description: 抽出した JSON（項目名 → 値） }
+        corrected: { type: object, additionalProperties: true, nullable: true, description: 修正後の JSON }
+        payload: { type: object, additionalProperties: true, description: 承認時に反映される値（corrected があればそれ、なければ extracted） }
+        validationErrors:
+          type: array
+          nullable: true
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              message: { type: string }
+        status: { $ref: "#/components/schemas/StagingStatus" }
+        rejectReason: { type: string, nullable: true }
+        reviewedBy: { type: string, nullable: true, description: レビューした人の email }
+        reviewedAt: { type: string, format: date-time, nullable: true }
+        appliedId: { type: integer, format: int64, nullable: true, description: 反映した本番の行 id }
+        createdAt: { type: string, format: date-time }
+    AuditEntry:
+      type: object
+      properties:
+        id: { type: integer, format: int64 }
+        at: { type: string, format: date-time }
+        actor: { type: string, description: 操作者の email }
+        actorSub: { type: string }
+        table: { type: string }
+        primaryKey: { type: string, description: 本番テーブルの行 id }
+        operation: { type: string, enum: [create, update, delete] }
+        stagingId: { type: integer, format: int64, nullable: true, description: 承認による書き込みのとき、元のステージング行 }
