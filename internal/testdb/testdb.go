@@ -2,18 +2,17 @@
 //
 // 接続先は TEST_MYSQL_ADDR（host:port）と TEST_MYSQL_ROOT_PASSWORD（任意）で指定する。
 // 未設定ならテストをスキップする。本番には接続しない: 必ず新しい名前のスキーマとユーザーを作り、終了時に削除する。
-// 本番に近い構成にするため、MH-API の db/migrations（mhapi/ にコピー）を流し、
-// migrations/grants.sql で Read / Write ユーザーを作って、そのユーザーで接続する。
+// MH-API 本体のテーブルは MH-API の migration のコピーではなく、このリポジトリのモデルに対する db.AutoMigrate で作る（automigrate.go。
+// 本番には実行しない。制約は automigrate.go と docs/04-migrations.md）。管理画面専用スキーマのテーブルも AutoMigrate で作り、
+// grants.sql.tmpl で Read / Write ユーザーを作って、そのユーザーで接続する。
 package testdb
 
 import (
 	"crypto/rand"
 	"database/sql"
-	"embed"
 	"encoding/hex"
 	"fmt"
 	"os"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -22,17 +21,14 @@ import (
 
 	"github.com/o-ga09/mh-api-admin/internal/config"
 	"github.com/o-ga09/mh-api-admin/internal/db"
-	"github.com/o-ga09/mh-api-admin/migrations"
 )
-
-//go:embed mhapi/*.sql
-var mhapi embed.FS
 
 // Env はテスト用スキーマの情報。
 type Env struct {
-	Config config.Config
-	Conns  *db.Conns
-	Root   *sql.DB
+	Config  config.Config
+	Conns   *db.Conns
+	Root    *sql.DB
+	RootCfg *mysql.Config // Root の接続設定（DB 名なし）
 }
 
 // New は新しいスキーマとユーザーを作る。TEST_MYSQL_ADDR がなければスキップ。
@@ -82,35 +78,9 @@ func New(t testing.TB) *Env {
 		_ = root.Close()
 	})
 
-	// MH-API の migration（Up のみ）を、ファイル名順に流す。
-	entries, err := mhapi.ReadDir("mhapi")
-	if err != nil {
+	if err := Provision(root, mc, Names{DB: dbName, Admin: adminName, ReadUser: readUser, WriteUser: writeUser, ReadPassword: pw, WritePassword: pw, Host: "%"}); err != nil {
 		t.Fatal(err)
 	}
-	names := make([]string, 0, len(entries))
-	for _, e := range entries {
-		names = append(names, e.Name())
-	}
-	sort.Strings(names)
-	for _, n := range names {
-		b, _ := mhapi.ReadFile("mhapi/" + n)
-		up, _, _ := strings.Cut(string(b), "-- +migrate Down")
-		exec("USE `" + dbName + "`;\n" + up)
-	}
-
-	for _, n := range []string{"admin_001_init.sql", "admin_002_media.sql"} {
-		admin, err := migrations.FS.ReadFile(n)
-		if err != nil {
-			t.Fatal(err)
-		}
-		exec(strings.ReplaceAll(string(admin), "__ADMIN_DB__", adminName))
-	}
-
-	grants, _ := migrations.FS.ReadFile("grants.sql")
-	g := strings.NewReplacer("__DB__", dbName, "__ADMIN_DB__", adminName,
-		"__READ_USER__", readUser, "__READ_PASSWORD__", pw,
-		"__WRITE_USER__", writeUser, "__WRITE_PASSWORD__", pw, "__HOST__", "%").Replace(string(grants))
-	exec(g)
 
 	cfg := config.Config{
 		DB: config.DB{
@@ -131,7 +101,7 @@ func New(t testing.TB) *Env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conns.Close() })
-	return &Env{Config: cfg, Conns: conns, Root: root}
+	return &Env{Config: cfg, Conns: conns, Root: root, RootCfg: mc}
 }
 
 func randHex(n int) string {

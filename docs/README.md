@@ -12,6 +12,7 @@ docs/
 ├── 01-requirements.md     要求・要件（背景、目的、ユーザー、機能要件、非機能要件、スコープ外）
 ├── 02-spec.md             仕様たたき台（画面一覧、データフロー、抽出フロー、ヘルス項目）
 ├── 03-pre-implementation-checklist.md  実装前に確認する事実のチェックリスト
+├── 04-migrations.md       マイグレーション（本番のテーブルは MH-API で管理。テストは AutoMigrate、GRANT）
 ├── 99-open-questions.md   未解決事項（現在なし）と解決済みの一覧
 └── adr/                   設計判断の記録（MADR 4.0）
     ├── README.md          一覧と書き方
@@ -24,7 +25,8 @@ docs/
 2. [02-spec.md](02-spec.md): どう動くか（たたき台）
 3. [adr/](adr/README.md): なぜそう決めたか
 4. [03-pre-implementation-checklist.md](03-pre-implementation-checklist.md): 実装前に確認すること
-5. [99-open-questions.md](99-open-questions.md): 解決済みの論点の一覧（未解決なし）
+5. [04-migrations.md](04-migrations.md): マイグレーション
+6. [99-open-questions.md](99-open-questions.md): 解決済みの論点の一覧（未解決なし）
 
 ## 関連リンク
 

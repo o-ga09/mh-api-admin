@@ -1,3 +1,4 @@
+-- ※ これはマイグレーションではない（パスワードを含むため Git の SQL としては実行しない）。ローカル・テストでは internal/testdb が置換して流し、本番では管理者が手で実行する冪等な手順（docs/04-migrations.md）。
 -- Read / Write の MySQL ユーザーと権限の雛形（ADR-0003）。DDL 権限のあるユーザーで実行する。
 -- プレースホルダは sed などで置き換える: __DB__（MH-API の DB）、__ADMIN_DB__、
 -- __READ_USER__ / __READ_PASSWORD__、__WRITE_USER__ / __WRITE_PASSWORD__、__HOST__（例: '%' や '10.42.%'）
@@ -15,3 +16,7 @@ GRANT SELECT ON `__ADMIN_DB__`.* TO '__READ_USER__'@'__HOST__';
 
 GRANT SELECT, INSERT, UPDATE ON `__DB__`.* TO '__WRITE_USER__'@'__HOST__';
 GRANT SELECT, INSERT, UPDATE ON `__ADMIN_DB__`.* TO '__WRITE_USER__'@'__HOST__';
+
+-- 再実行でパスワードをローテーションできるようにする（CREATE USER IF NOT EXISTS は既存ユーザーのパスワードを変えない）。
+ALTER USER '__READ_USER__'@'__HOST__' IDENTIFIED BY '__READ_PASSWORD__';
+ALTER USER '__WRITE_USER__'@'__HOST__' IDENTIFIED BY '__WRITE_PASSWORD__';

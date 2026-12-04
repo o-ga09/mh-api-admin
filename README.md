@@ -42,6 +42,12 @@ node scripts/e2e-api.mjs               # テスト用 DB に繋いだ API 付き
 
 テスト用の MySQL（本番ではない。`docs/api/README.md` の「実行」と同じ手順でスキーマとユーザーを作る）に繋いだ API 付きの dev サーバーを、`AUTH_SECRET` と `ALLOWED_SUBS=e2e-owner`、`AUTH_SHARED_SECRET`、`ADMIN_API_BASE_URL=http://127.0.0.1:3100` を付けて `npm run dev -- -p 3100` で起動し、`node scripts/e2e-api.mjs` を実行する。
 
+## マイグレーション
+
+- MH-API 本体のスキーマは MH-API リポジトリが唯一の正。テストとローカル開発の DB は、このリポジトリのモデルに対する GORM の `AutoMigrate` で作る（`internal/testdb`。本番には実行しない）
+- **本番のテーブルは MH-API リポジトリの PR で管理する**（このリポジトリにはマイグレーション用のコンテナ・Job はない）。マイグレーションの SQL・実行コマンドは持たない（テスト・ローカルは GORM の `AutoMigrate`）。GRANT の扱いは [docs/04-migrations.md](docs/04-migrations.md)、方針は [ADR-0007](docs/adr/0007-migration-policy.md)
+- ローカル: `docker compose up -d && make dev-db`（`mh_local` と `mh_admin_local` を作る）、`make test`
+
 ## 構成
 
 | パス | 内容 |
