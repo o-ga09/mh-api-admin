@@ -40,7 +40,7 @@ Read / Write ユーザーの作成と権限付与はパスワードを含むた�
 
 **マニフェストの実体は infra リポジトリだけにある**（このリポジトリには置かない。二重管理しない）。正は infra の PR [#25](https://github.com/o-ga09/infra/pull/25)（ドラフト）の `apps/mh-api-admin.yaml`（Application）と `manifests/mh-api-admin/`（`namespace.yaml`、`migration-job.yaml`。PreSync、container 名 `migration`、`./migrate -command up`、`DATABASE_URL` は SealedSecret、リソース制限は MH-API と同じ）。infra（`github.com/o-ga09/infra`）は `main` に入ると ArgoCD が本番へ自動反映するため、**PR を作ってオーナーがレビュー・マージする**。このリポジトリから infra へ直接 push しない。
 
-1. アプリのイメージをビルドして push する（`make docker-build` 相当: `docker build --platform linux/amd64 -t <registry>/mh-api-admin-migration:<sha> --target deploy-migration .`）。レジストリは MH-API と同じ Artifact Registry（`asia-northeast1-docker.pkg.dev/mh-api-389212/mh-api/`）を想定
+1. アプリのイメージをビルドして push する（`make docker-build` 相当: `docker build --platform linux/amd64 -t ghcr.io/o-ga09/mh-api-admin-migration:<sha> --target deploy-migration .`）。レジストリは **GitHub Container Registry（Public）**: `ghcr.io/o-ga09/mh-api-admin-migration:<sha>`。`.github/workflows/migration-image.yml` が main への push でビルド・push する（初回 push 後、パッケージの可視性を Public にする）
 2. 管理画面専用スキーマ・DDL ユーザー（スキーマの作成・変更ができる）を、MySQL 側で用意する
 3. `DATABASE_URL` の SealedSecret を、新しい namespace `mh-api-admin` に作る（kubeseal はオーナーが実行。infra の `.claude/skills/manage-sealed-secrets` の手順。値は Git に入れない）:
 
@@ -51,8 +51,8 @@ Read / Write ユーザーの作成と権限付与はパスワードを含むた�
      > manifests/mh-api-admin/sealed-secret.yaml
    ```
 
-   `gar-secret`（Artifact Registry の pull secret）も、同じ namespace に必要
-4. infra の PR #25 に `sealed-secret.yaml` と `gar-secret` を足し、image を実在する sha に更新して、ドラフトを解除してマージする（`apps/mh-api-admin.yaml` と `manifests/mh-api-admin/` は PR #25 にある）
+   image は Public の GHCR なので pull secret（`gar-secret`）は不要
+4. infra の PR #25 に `sealed-secret.yaml` を足し、image を実在する sha に更新して、ドラフトを解除してマージする（`apps/mh-api-admin.yaml` と `manifests/mh-api-admin/` は PR #25 にある）
 5. `kubectl apply -f apps/mh-api-admin.yaml` で ArgoCD に登録する（オーナー）
 
 ### アプリ CI が image を更新する契約
@@ -65,9 +65,9 @@ yq -i '(select(.kind == "Job") | .spec.template.spec.containers[] | select(.name
   manifests/mh-api-admin/migration-job.yaml
 ```
 
-MH-API 本体の CI（`deploy.yml`）は現状、`sed` で `…/mh-api:<tag>` の文字列を置換している。どちらの方式でも、更新対象はこの Job の image だけ。このリポジトリの CI はまだなく、整備するときにこの契約を実装する。
+MH-API 本体の CI（`deploy.yml`）は現状、`sed` で `…/mh-api:<tag>` の文字列を置換している。どちらの方式でも、更新対象はこの Job の image だけ。このリポジトリの CI（`.github/workflows/migration-image.yml`）は、GHCR に push した後、上の `yq` で infra の `migration-job.yaml` の image を更新する **PR を infra に作る**（直接 push しない。Secret `GH_PAT`: infra への push と PR 作成ができる PAT。未設定なら更新をスキップ。infra に `migration-job.yaml` がまだ無い間もスキップ）。
 
 ## 未確認事項
 
 - イメージのビルド（`docker build`）: このリポジトリの検証環境には docker がなく、未確認（`go build ./cmd/migrate` とテストは確認済み）
-- infra の ArgoCD 上での実行（PreSync の Job、SealedSecret、gar-secret）: クラスタには接続していないため未確認
+- infra の ArgoCD 上での実行（PreSync の Job、SealedSecret）: クラスタには接続していないため未確認
