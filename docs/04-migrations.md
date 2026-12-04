@@ -15,7 +15,7 @@ MH-API 本体のしくみ（`github.com/o-ga09/MH-API`）: `cmd/migration/main.g
 
 - ファイル: `migrations/<YYYYMMDDHHMMSS>_<name>.sql`。`-- +migrate Up` / `-- +migrate Down` を書く。テーブル名は修飾しない（接続先の DB が管理画面専用スキーマ）。MySQL の DDL は暗黙コミットでロールバックできないため、`IF NOT EXISTS` / `IF EXISTS` で再実行できるようにする
 - 新規作成: `make migrate-new name=add-foo`
-- `DATABASE_URL` は管理画面専用スキーマへの接続: `user:pass@tcp(host:3306)/mh_admin?parseTime=true`。DB 名が管理画面専用スキーマで、`up` のときだけ `CREATE DATABASE IF NOT EXISTS` する（CREATE 権限が要る）。履歴テーブルは MH-API 本体と同じ設定（sql-migrate の既定の `gorp_migrations`）。管理画面専用スキーマは別スキーマなので、履歴はそのスキーマ内に作られ、MH-API 本体の履歴とは物理的に混ざらない。**管理画面のテーブルを MH-API 本体と同じ DB に置かないこと**（同じ `gorp_migrations` を共有すると、マイグレーション ID が衝突し、sql-migrate は「ソースにない適用済みマイグレーション」を拒否する）。`CREATE DATABASE` は MH-API の `cmd/migration` にない処理で、初回デプロイでスキーマを手で作らなくて済むようにするため（`main.go` 内の数行。DB 名は識別子として検証する）。`cmd/migrate` は sql-migrate を直接呼ぶ（間にラッパーのパッケージを置かない）
+- `DATABASE_URL` は管理画面専用スキーマへの接続: `user:pass@tcp(host:3306)/mh_admin?parseTime=true`。DB 名が管理画面専用スキーマで、`up` のときだけ `CREATE DATABASE IF NOT EXISTS` する（CREATE 権限が要る）。履歴テーブルは MH-API 本体と同じ設定（sql-migrate の既定の `gorp_migrations`）。管理画面専用スキーマは別スキーマなので、履歴はそのスキーマ内に作られ、MH-API 本体の履歴とは物理的に混ざらない。別スキーマ前提（MH-API 本体と同じ DB には置かない）。`CREATE DATABASE` は MH-API の `cmd/migration` にない処理で、初回デプロイでスキーマを手で作らなくて済むようにするため（`main.go` 内の数行。DB 名は識別子として検証する）。`cmd/migrate` は sql-migrate を直接呼ぶ（間にラッパーのパッケージを置かない）
 - 実行: `./migrate -command up | down | status | new`（MH-API の `cmd/migration` と同じ範囲。`down` は MH-API と同じく全て戻す。本番では `down` を実行しない。`status` は適用済みを出す）
 - SQL は `migrations` パッケージの embed でバイナリに入るため、実行時に SQL ファイルは不要
 
