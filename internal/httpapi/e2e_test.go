@@ -124,7 +124,7 @@ func TestAdminFlow(t *testing.T) {
 	st, body = c.do("GET", "/api/admin/audit?table=monster&operation=update", nil)
 	expect(t, st, 200, body)
 	items := body["items"].([]any)
-	if len(items) != 1 || items[0].(map[string]any)["actor"] != "owner@example.com" || items[0].(map[string]any)["primaryKey"] != id {
+	if len(items) != 1 || items[0].(map[string]any)["actor"] != "owner@example.com" || items[0].(map[string]any)["actorSub"] != "sub-owner" || items[0].(map[string]any)["primaryKey"] != id {
 		t.Fatalf("audit: %v", body)
 	}
 	_, body = c.do("GET", "/api/admin/audit", nil)
