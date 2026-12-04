@@ -3,8 +3,8 @@
 // 接続先は TEST_MYSQL_ADDR（host:port）と TEST_MYSQL_ROOT_PASSWORD（任意）で指定する。
 // 未設定ならテストをスキップする。本番には接続しない: 必ず新しい名前のスキーマとユーザーを作り、終了時に削除する。
 // MH-API 本体のテーブルは MH-API の migration のコピーではなく、このリポジトリのモデルに対する db.AutoMigrate で作る（automigrate.go。
-// 本番には実行しない。制約は automigrate.go と docs/04-migrations.md）。管理画面専用スキーマはsql-migrateで作り、
-// migrations/grants.sql.tmpl で Read / Write ユーザーを作って、そのユーザーで接続する。
+// 本番には実行しない。制約は automigrate.go と docs/04-migrations.md）。管理画面専用スキーマのテーブルも AutoMigrate で作り、
+// grants.sql.tmpl で Read / Write ユーザーを作って、そのユーザーで接続する。
 package testdb
 
 import (

@@ -1,6 +1,6 @@
 version: "2"
 run:
-  # Go の対象は cmd / internal / migrations。node_modules と app/（括弧を含むディレクトリ名）は対象外
+  # Go の対象は internal。node_modules と app/（括弧を含むディレクトリ名）は対象外
   tests: true
 linters:
   exclusions:
