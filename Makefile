@@ -2,7 +2,7 @@
 #   例: DATABASE_URL='root:root@tcp(127.0.0.1:33306)/mh_admin_local?parseTime=true'
 GO ?= go
 
-.PHONY: test lint migrate-up migrate-down migrate-status migrate-new dev-db docker-build
+.PHONY: test lint migrate-up migrate-down migrate-status migrate-new dev-db
 
 test:
 	TEST_MYSQL_ADDR=$${TEST_MYSQL_ADDR:-127.0.0.1:33306} TEST_MYSQL_ROOT_PASSWORD=$${TEST_MYSQL_ROOT_PASSWORD:-root} $(GO) test ./cmd/... ./internal/... ./migrations/...
@@ -27,5 +27,3 @@ migrate-new:
 dev-db:
 	$(GO) run ./internal/testdb/cmd/devdb
 
-docker-build:
-	docker build --platform linux/amd64 -t mh-api-admin-migration --target deploy-migration .

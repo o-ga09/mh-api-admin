@@ -45,12 +45,9 @@
 
 - 本番 MySQL のバックアップ・復元手段（オーナー確定。不要）
 
-## マイグレーションのデプロイ前提（[04-migrations.md](04-migrations.md)）
+## マイグレーションの前提（[04-migrations.md](04-migrations.md)）
 
-管理画面専用スキーマのマイグレーションを ArgoCD の PreSync で動かすために、デプロイ前に揃える項目（オーナー作業）。
+本番のテーブルは MH-API リポジトリの PR で管理する（このリポジトリにマイグレーション用のコンテナ・Job はない。[ADR-0007](adr/0007-migration-policy.md)）。
 
-- [ ] 管理画面専用スキーマ・DDL ユーザーの用意（MySQL 側）
-- [ ] マイグレーション用イメージのビルド・push（`Dockerfile` の `deploy-migration`）と、アプリ CI での image 更新（container 名 `migration`）
-- [ ] `DATABASE_URL` の SealedSecret（namespace `mh-api-admin`）
-- [ ] infra の PR [#25](https://github.com/o-ga09/infra/pull/25)（`apps/mh-api-admin.yaml`、`manifests/mh-api-admin/`）に、SealedSecret と実在する image を足して、レビュー・マージ
+- [ ] 管理画面専用のテーブル（ステージング・監査・メディア・ヘルス履歴）を、MH-API の PR で追加（定義は `migrations/*.sql` を移す）
 - [ ] Read / Write ユーザーの GRANT（`migrations/grants.sql.tmpl`）

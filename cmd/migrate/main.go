@@ -4,7 +4,7 @@
 //
 // DATABASE_URL の DB 名が管理画面専用スキーマ。MH-API 本体の DB ではなく、
 // Read / Write の実行時ユーザーでもなく、スキーマの作成・変更ができるユーザーで接続する。
-// ArgoCD の PreSync フックの Job から `./migrate -command up` で実行する。
+// ローカル・テスト用（本番のマイグレーションは MH-API リポジトリで管理する。コンテナ・ArgoCD の Job は作らない。ADR-0007）。
 package main
 
 import (

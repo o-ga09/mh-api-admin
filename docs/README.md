@@ -12,7 +12,7 @@ docs/
 ├── 01-requirements.md     要求・要件（背景、目的、ユーザー、機能要件、非機能要件、スコープ外）
 ├── 02-spec.md             仕様たたき台（画面一覧、データフロー、抽出フロー、ヘルス項目）
 ├── 03-pre-implementation-checklist.md  実装前に確認する事実のチェックリスト
-├── 04-migrations.md       マイグレーションの運用（MH-API 本体との分担、ArgoCD PreSync、GRANT、infra への追加手順）
+├── 04-migrations.md       マイグレーションの運用（本番のテーブルは MH-API で管理。ローカル・テスト用の migrate、GRANT）
 ├── 99-open-questions.md   未解決事項（現在なし）と解決済みの一覧
 └── adr/                   設計判断の記録（MADR 4.0）
     ├── README.md          一覧と書き方
