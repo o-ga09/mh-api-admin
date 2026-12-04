@@ -1,0 +1,146 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(ls*)",
+      "Bash(cat*)",
+      "Bash(find*)",
+      "Bash(grep*)",
+      "Bash(tail*)",
+      "Bash(head*)",
+      "Bash(whoami*)",
+      "Bash(pwd*)",
+      "Bash(gofmt -w *)",
+      "Bash(make *)",
+      "Bash(docker compose *)",
+      "Bash(golangci-lint*)",
+      "Bash(git *)",
+      "Bash(gh *)",
+      "Bash(gh secret set *)",
+      "Bash(go *)",
+      "Bash(docker *)",
+      "WebSearch",
+      "WebFetch(domain:developers.line.biz)",
+      "WebFetch(domain:github.com)",
+      "Bash(docker buildx *)",
+      "Bash(ln -s *)",
+      "Bash(moq *)",
+      "Bash(pnpm install *)",
+      "Bash(pnpm run *)",
+      "Skill(ux-audit-rethink)",
+      "Skill(commit)",
+      "Skill(ui-ux-pro-max)",
+      "Skill(tdd-implement)",
+      "Skill(remotion-best-practices)",
+      "Skill(landing-page-theme)",
+      "Skill(seo-audit)",
+      "Skill(web-design-guidelines)",
+      "Skill(code-review)",
+      "Skill(get-started-project)",
+      "Skill(gollem)",
+      "Skill(find-skills)",
+      "Skill(skill-creator)",
+      "Skill(design-guideline)",
+      "Skill(mvp-architect)",
+      "Skill(ui-mobile)",
+      "Skill(implement-issue-and-create-pr)",
+      "Skill(funnel-analysis)",
+      "Skill(frontend-design)",
+      "Skill(vercel-react-best-practices)",
+      "Skill(ui-screenshot)",
+      "Skill(load-test-k6)",
+      "Skill(runn-test)",
+      "Skill(create-pr)",
+      "Skill(spec-review)",
+      "Skill(pencil-design)",
+      "Skill(frontend-design:frontend-design)",
+      "Skill(update-config)",
+      "Skill(keybindings-help)",
+      "Skill(simplify)",
+      "Skill(fewer-permission-prompts)",
+      "Skill(loop)",
+      "Skill(schedule)",
+      "Skill(claude-api)",
+      "Skill(init)",
+      "Skill(review)",
+      "Skill(security-review)",
+      "Bash(aws sts get-caller-identity*)",
+      "Bash(aws configure list*)",
+      "Bash(aws * describe-*)",
+      "Bash(aws * list-*)",
+      "Bash(aws * get-*)",
+      "Bash(aws s3 ls*)",
+      "Bash(aws logs filter-log-events*)",
+      "Bash(aws logs tail*)",
+      "Bash(gcloud config list*)",
+      "Bash(gcloud config get-value*)",
+      "Bash(gcloud auth list*)",
+      "Bash(gcloud projects list*)",
+      "Bash(gcloud projects describe*)",
+      "Bash(gcloud * list*)",
+      "Bash(gcloud * describe*)",
+      "Bash(gcloud logging read*)"
+    ],
+    "deny": [
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(rm -rf*)",
+      "Bash(docker compose down -v*)",
+      "Bash(docker rm -f*)",
+      "Bash(docker rmi -f*)",
+      "Bash(docker system prune -f*)",
+      "Bash(Python*)",
+      "Bash(Python3*)",
+      "Bash(aws secretsmanager get-secret-value*)",
+      "Bash(aws ssm get-parameter*)",
+      "Bash(aws ecr get-login-password*)",
+      "Bash(aws sts get-session-token*)",
+      "Bash(gcloud secrets versions access*)",
+      "Bash(gcloud auth print-*)",
+      "Read(./**/.env)",
+      "Read(./**/.env.*)",
+      "Read(./**/secrets/**)",
+      "Read(./**/config/credentials.*)",
+      "Read(./**/config/production.*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cmd=$(jq -r '.tool_input.command'); case \"$cmd\" in 'git commit'*) go test ./... >&2 || echo '{\"continue\":false,\"stopReason\":\"Tests failed. Check go test output.\"}';; esac",
+            "timeout": 180,
+            "statusMessage": "Running tests before commit..."
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=$(jq -r '.tool_input.file_path // empty'); [ -n \"$f\" ] && [ \"${f##*.}\" = go ] && gofmt -w \"$f\" 2>/dev/null && go vet ./$(dirname \"$f\")/... >&2; true",
+            "statusMessage": "Running gofmt and go vet..."
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/task-end-step.sh",
+            "timeout": 600,
+            "statusMessage": "Running formatters and linters..."
+          }
+        ]
+      }
+    ]
+  },
+  "language": "japanese"
+}
