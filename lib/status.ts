@@ -1,5 +1,5 @@
 import type { StatusKind } from "@/components/ui/Status";
-import type { HealthStatus, JobStatus, StagingStatus, Validation } from "@/lib/data";
+import type { HealthStatus, JobStatus, StagingStatus, ValidationLevel } from "@/lib/data";
 
 export const healthKind = (s: HealthStatus): StatusKind => (s === "ok" ? "ok" : s === "error" ? "error" : "unknown");
 
@@ -15,13 +15,11 @@ export const JOB_STATUS: Record<JobStatus, { kind: StatusKind; label: string }> 
 
 export const STAGING_STATUS: Record<StagingStatus, { kind: StatusKind; label: string }> = {
   pending: { kind: "review", label: "承認待ち" },
-  approved: { kind: "ok", label: "承認済（未反映）" },
   rejected: { kind: "rejected", label: "却下" },
-  registered: { kind: "done", label: "反映済" },
+  registered: { kind: "done", label: "承認済（反映済）" },
 };
 
-export const VALIDATION: Record<Validation["level"], { kind: StatusKind; label: string }> = {
+export const VALIDATION: Record<ValidationLevel, { kind: StatusKind; label: string }> = {
   ok: { kind: "ok", label: "検証 OK" },
-  warning: { kind: "warning", label: "警告あり" },
-  error: { kind: "error", label: "エラー" },
+  error: { kind: "error", label: "検証エラー" },
 };

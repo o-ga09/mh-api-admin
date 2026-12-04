@@ -2,7 +2,7 @@
 
 MH-API 管理画面（個人用）。設計は [docs/](docs/README.md) を参照。API 仕様（OpenAPI）は [公開ドキュメント](https://o-ga09.github.io/mh-api-admin/)（`main` へのマージ後に GitHub Pages で公開）。
 
-> 現状: Google ログイン + 許可リストの認証（Auth.js）と、管理 API への署名付きリクエストの共通ヘルパーまで。画面のデータはまだ固定のモックで、R2・Vertex AI・k8s には接続しない。
+> 現状: Google ログイン + 許可リストの認証（Auth.js）、管理 API（Go）への署名付きクライアント、データ・ステージング・監査ログ・ヘルス（DB のみ）・素材の署名付き URL の画面接続まで。API 死活・R2・Pod 状態のヘルス、抽出ジョブ（Vertex AI）は未接続で、画面に「未接続」と表示して固定のモック値を出す（Issue #16 ほか）。
 
 ## 開発
 
@@ -11,12 +11,36 @@ npm install
 npm run dev          # http://localhost:3000
 npm run lint
 npm run build
-npm test              # 署名・許可リスト・ルート保護の単体テスト（Go 側は go test ./internal/middleware）
+npm test              # 署名・許可リスト・ルート保護・API クライアント（fetch をモックして署名ヘッダ・エラー変換・ページングなど）の単体テスト（Go 側は go test ./internal/middleware）
 node scripts/check-contrast.mjs        # ライト/ダークの文字コントラスト(WCAG AA 4.5:1)を検証
-node scripts/screenshots.mjs           # AUTH_SECRET と ALLOWED_SUBS=screenshot-owner を付けた dev サーバー(-p 3100)を起動した状態で docs/screenshots/ に出力
+node scripts/screenshots.mjs           # AUTH_SECRET、ALLOWED_SUBS=screenshot-owner、ADMIN_DATA_SOURCE=mock を付けた dev サーバー(-p 3100)を起動した状態で docs/screenshots/ に出力
+node scripts/e2e-api.mjs               # テスト用 DB に繋いだ API 付きの dev サーバー(-p 3100)に対して、一覧・作成・更新・削除・承認・却下を画面操作で通す（下記）
 ```
 
-画面確認用に、各一覧・ダッシュボード・ヘルス等は `?state=loading|empty|error` で読み込み中・空・エラーの見た目を確認できる（モック専用。`lib/data/mock-state.ts` ごと実 API 差し替え時に削除）。
+### データの取得元（`ADMIN_DATA_SOURCE`）
+
+- `api`（既定）: 管理 API（`ADMIN_API_BASE_URL`、署名は `AUTH_SHARED_SECRET`）。署名付きの呼び出しは Next.js のサーバー側（Server Component / Server Action）だけで行い、署名シークレットはブラウザに渡らない。
+- `mock`: `lib/data/mock` の固定のダミーデータ。DB・API なしで UI を開発するための切り替えで、書き込みは保存されない（画面上部に警告が出る）。**認証は本番と同じ Auth.js（Google ログイン + 許可リスト）のまま**で、バイパスはない。本番（`NODE_ENV=production`）では使えない。自動操作が要るとき（スクリーンショット・E2E）は、テスト側が `AUTH_SECRET` で署名したセッション Cookie を付ける（`scripts/screenshots.mjs` / `scripts/e2e-api.mjs`。アプリ本体にはテスト用の入口がない）。
+
+### 接続の範囲
+
+| 画面 | 接続 |
+|---|---|
+| データ管理（一覧・検索・フィルタ・ページング・取得・作成・更新・削除） | API |
+| 承認待ち（一覧・承認 = 本番へ反映・却下）、監査ログ | API |
+| ヘルス | データベースの死活だけ API。API 死活・R2・実行基盤（Pod / Deployment）・履歴は**未接続**（モック値。Issue #16） |
+| 素材アップロード | R2 の署名付き URL の発行とアップロード、候補の手動登録（ステージング作成）は API。「抽出を開始」（Vertex AI）と抽出ジョブ一覧は**未接続** |
+| 抽出結果レビュー | 候補と素材のプレビュー（署名付き URL）は API。ジョブの情報は**未接続**。候補の修正の保存は API 未対応（読み取り専用） |
+
+### 画面の状態の確認
+
+- 読み込み中: `app/(admin)/loading.tsx`（API の応答待ちの間のスケルトン）。空・絞り込み 0 件: 各一覧の空表示。
+- エラー: API の統一エラー形式（`docs/api/openapi.yaml` の Error）を `lib/api/errors.ts` でユーザー向けの文言にして、ページ内に表示する（401 / 403 / 404 / 409 / 422 / 5xx / 接続失敗 / API 未設定 / 応答がスキーマに合わない）。422 は項目別にフォームへ出す。
+- 実際の見た目の確認: `node scripts/api-fault-proxy.mjs`（API の応答を 401・403・500 などに差し替えるプロキシ）を挟み、`ADMIN_API_BASE_URL=http://127.0.0.1:3200` にして、`echo 401 > /tmp/admin-api-fault` のように切り替える。API 未設定は `ADMIN_API_BASE_URL` を空にする。
+
+### API を使った結合確認
+
+テスト用の MySQL（本番ではない。`docs/api/README.md` の「実行」と同じ手順でスキーマとユーザーを作る）に繋いだ API 付きの dev サーバーを、`AUTH_SECRET` と `ALLOWED_SUBS=e2e-owner`、`AUTH_SHARED_SECRET`、`ADMIN_API_BASE_URL=http://127.0.0.1:3100` を付けて `npm run dev -- -p 3100` で起動し、`node scripts/e2e-api.mjs` を実行する。
 
 ## 構成
 
@@ -27,8 +51,9 @@ node scripts/screenshots.mjs           # AUTH_SECRET と ALLOWED_SUBS=screenshot
 | `components/ui` | 共通コンポーネント（Button / Badge / Status / Card / Form / Table / Tabs / Dialog / FileDropzone など） |
 | `components/layout` | アプリシェル、サイドメニュー、配色・テーマ切替 |
 | `auth.ts`, `proxy.ts`, `lib/auth` | Auth.js（Google ログイン + 許可リスト）、全画面の保護（Next.js 16 の proxy）、操作者の取得 `requireOperator()` |
-| `lib/api` | 管理 API への HMAC 署名付き fetch `signedFetch()`（Go の `internal/middleware` と同じ署名。テストベクトルは `testdata/`） |
-| `lib/data` | **データ取得の唯一の入口**。いまはモック。Go + GORM の API に差し替えるときはここだけを変える |
+| `lib/api` | 管理 API への HMAC 署名付き fetch（`signedFetch()` = ログイン中の操作者で署名。中核は Next.js 非依存の `signed-request.ts`。Go の `internal/middleware` と同じ署名で、テストベクトルは `testdata/`）、型付きクライアント `client.ts`（応答は `schemas.ts` の zod で検証し、形が違えば `ApiResponseError`）、エラーのユーザー向け変換 `errors.ts` |
+| `lib/data` | **画面のデータ取得の唯一の入口**（サーバー側専用）。`ADMIN_DATA_SOURCE` で API（`api-backend.ts`）とモック（`mock/`）を切り替える。項目定義 `schema.ts` は Go の `internal/model/definitions.go` と `schema.test.ts` で突き合わせる |
+| `app/(admin)/**/actions.ts` | 書き込みの Server Action（入口で操作者を検証し、API を呼び、`revalidatePath` で関連画面のキャッシュを破棄する） |
 
 ## 配色
 

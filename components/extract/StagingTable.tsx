@@ -1,86 +1,104 @@
 "use client";
 
-import { Check, Database, X } from "lucide-react";
+import { Check, X } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useState, type ReactNode } from "react";
+import { decideStagingAction } from "@/app/(admin)/staging/actions";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/Dialog";
-import { Checkbox } from "@/components/ui/Form";
+import { Checkbox, Field, Input } from "@/components/ui/Form";
 import { StatusBadge } from "@/components/ui/Status";
 import { EmptyState, Notice } from "@/components/ui/States";
 import { DataTable } from "@/components/ui/Table";
-import type { StagingItem, StagingStatus } from "@/lib/data/types";
+import { userErrorText } from "@/lib/api/errors";
+import type { StagingStatus, StagingView } from "@/lib/data";
 import { formatDateTime } from "@/lib/format";
 import { STAGING_STATUS, VALIDATION } from "@/lib/status";
 import styles from "./StagingTable.module.css";
 import { Text, VisuallyHidden } from "@/components/ui/Layout";
 
-type Row = StagingItem & { tableLabel: string };
-type Action = "approved" | "rejected" | "registered";
+type Action = "approve" | "reject";
 const ACTION_TEXT: Record<Action, { title: string; confirm: string; desc: string }> = {
-  approved: { title: "承認します", confirm: "承認する", desc: "承認した候補は反映待ちになります。" },
-  rejected: { title: "却下します", confirm: "却下する", desc: "却下した候補は本番 DB に登録されません。" },
-  registered: { title: "本番 DB に反映します", confirm: "反映する", desc: "本番データを書き換えます。検証を再実行したうえで、手入力と同じ経路で登録します。" },
+  approve: { title: "承認して本番 DB に反映します", confirm: "承認して反映する", desc: "検証を再実行したうえで、手入力と同じ経路で本番テーブルに書き込み、監査ログに記録します。取り消せません。" },
+  reject: { title: "却下します", confirm: "却下する", desc: "却下した候補は本番 DB に登録されません。" },
 };
+const DONE: Record<Action, string> = { approve: "承認（本番へ反映）", reject: "却下" };
 
-export function StagingTable({ initial }: { initial: Row[] }) {
-  const [rows, setRows] = useState(initial);
-  const [filter, setFilter] = useState<"pending" | "all">("pending");
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [pending, setPending] = useState<null | { action: Action; ids: string[] }>(null);
-  const [done, setDone] = useState<string | null>(null);
+interface Props {
+  rows: StagingView[];
+  /** 表示中の状態（空表示の文言に使う） */
+  filterLabel: string;
+  /** 状態の絞り込み（サーバー側で作ったリンク） */
+  filters: ReactNode;
+}
 
-  const visible = useMemo(() => rows.filter((r) => filter === "all" || r.status === "pending"), [rows, filter]);
-  const toggle = (id: string) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const blocked = (r: Row) => r.validation.level === "error";
-  const selectable = visible.filter((r) => r.status === "pending" && !blocked(r));
+export function StagingTable({ rows, filterLabel, filters }: Props) {
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [pending, setPending] = useState<null | { action: Action; ids: number[] }>(null);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<null | { tone: "success" | "warning" | "danger"; title: string; text?: string }>(null);
+  // モック時は API が状態を変えないので、画面上だけ反映する
+  const [mockStatus, setMockStatus] = useState<Record<number, StagingStatus>>({});
 
-  function apply() {
-    if (!pending) return;
-    const next: StagingStatus = pending.action;
-    setRows((rs) => rs.map((r) => (pending.ids.includes(r.id) ? { ...r, status: next } : r)));
-    setSelected(new Set());
-    setDone(`${pending.ids.length} 件を「${STAGING_STATUS[next].label}」にしました（モック: 実際には書き込んでいません）`);
-    setPending(null);
+  const statusOf = (v: StagingView) => mockStatus[v.item.id] ?? v.item.status;
+  const blocked = (v: StagingView) => v.errors.length > 0;
+  const toggle = (id: number) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const ask = (action: Action, ids: number[]) => { setNotice(null); setReason(""); setPending({ action, ids }); };
+  const targets = pending ? rows.filter((r) => pending.ids.includes(r.item.id)) : [];
+
+  async function apply() {
+    if (!pending || busy) return;
+    const { action, ids } = pending;
+    setBusy(true);
+    try {
+      const r = await decideStagingAction(action, ids, action === "reject" ? reason : undefined);
+      setPending(null);
+      setSelected(new Set());
+      if (!r.ok) return setNotice({ tone: "danger", title: "処理できませんでした", text: userErrorText(r.error) });
+      const ok = r.results.filter((x) => x.ok).map((x) => x.id);
+      const failed = r.results.flatMap((x) => (x.ok ? [] : [{ id: x.id, text: userErrorText(x.error) }]));
+      if (r.mock) setMockStatus((m) => ({ ...m, ...Object.fromEntries(ok.map((id) => [id, action === "approve" ? "registered" : "rejected"])) }));
+      const label = (id: number) => rows.find((v) => v.item.id === id)?.label ?? `#${id}`;
+      const mockNote = r.mock ? "（モック: 実際には書き込んでいません）" : "";
+      if (failed.length === 0) setNotice({ tone: "success", title: `${ok.length} 件を${DONE[action]}しました${mockNote}` });
+      else setNotice({ tone: ok.length ? "warning" : "danger", title: `${ok.length} 件を${DONE[action]}し、${failed.length} 件は処理できませんでした`, text: failed.map((f) => `${label(f.id)}: ${f.text}`).join(" / ") });
+    } finally {
+      setBusy(false);
+    }
   }
-  const ask = (action: Action, ids: string[]) => { setDone(null); setPending({ action, ids }); };
-  const targets = pending ? rows.filter((r) => pending.ids.includes(r.id)) : [];
 
   return (
     <>
       <div className={styles.bar}>
-        <div className={styles.filters} role="group" aria-label="表示の絞り込み">
-          <Button variant={filter === "pending" ? "primary" : "secondary"} size="sm" aria-pressed={filter === "pending"} onClick={() => setFilter("pending")}>承認待ち</Button>
-          <Button variant={filter === "all" ? "primary" : "secondary"} size="sm" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>すべて</Button>
-        </div>
-        <Button variant="brand" size="sm" leadingIcon={<Check size={14} />} disabled={selected.size === 0} onClick={() => ask("approved", [...selected])}>選択を承認</Button>
-        <Button variant="danger" size="sm" leadingIcon={<X size={14} />} disabled={selected.size === 0} onClick={() => ask("rejected", [...selected])}>選択を却下</Button>
+        <nav className={styles.filters} aria-label="状態で絞り込む">{filters}</nav>
+        <Button variant="brand" size="sm" leadingIcon={<Check size={14} />} disabled={selected.size === 0} onClick={() => ask("approve", [...selected])}>選択を承認</Button>
+        <Button variant="danger" size="sm" leadingIcon={<X size={14} />} disabled={selected.size === 0} onClick={() => ask("reject", [...selected])}>選択を却下</Button>
         <span className={styles.sel} aria-live="polite">{selected.size} 件選択中</span>
       </div>
-      {done ? <div className={styles.done}><Notice tone="success">{done}</Notice></div> : null}
-      {visible.length === 0 ? (
-        <EmptyState emoji="✅" title="承認待ちはありません">抽出結果が届くと、ここに並びます。</EmptyState>
+      {notice ? <div className={styles.done}><Notice tone={notice.tone} title={notice.title}>{notice.text}</Notice></div> : null}
+      {rows.length === 0 ? (
+        <EmptyState emoji="✅" title={`${filterLabel}の候補はありません`}>抽出結果が届くと、ここに並びます。</EmptyState>
       ) : (
         <DataTable
-          caption="承認待ち（ステージング）の一覧"
-          rows={visible}
-          rowKey={(r) => r.id}
+          caption="ステージング（抽出結果の候補）の一覧"
+          rows={rows}
+          rowKey={(r) => r.item.id}
           columns={[
-            { key: "sel", width: "2.5rem", header: <VisuallyHidden>選択</VisuallyHidden>, cell: (r) => (r.status === "pending" && !blocked(r) ? <Checkbox aria-label={`${r.label} を選択`} checked={selected.has(r.id)} onChange={() => toggle(r.id)} /> : null) },
-            { key: "item", header: "候補", cell: (r) => (<><Link href={`/extract/jobs/${r.jobId}`}><Text bold>{r.label}</Text></Link><div className={styles.sub}>{r.tableLabel} ・ <Text mono>{r.jobId}</Text></div></>) },
-            { key: "val", header: "検証", cell: (r) => (<><StatusBadge status={VALIDATION[r.validation.level].kind} label={VALIDATION[r.validation.level].label} />{r.validation.messages.length ? <ul className={styles.msgs}>{r.validation.messages.map((m) => <li key={m}>{m}</li>)}</ul> : null}</>) },
-            { key: "st", header: "状態", cell: (r) => <StatusBadge status={STAGING_STATUS[r.status].kind} label={STAGING_STATUS[r.status].label} /> },
-            { key: "at", header: "作成", cell: (r) => <Text tone="muted">{formatDateTime(r.createdAt)}</Text> },
+            { key: "sel", width: "2.5rem", header: <VisuallyHidden>選択</VisuallyHidden>, cell: (r) => (statusOf(r) === "pending" && !blocked(r) ? <Checkbox aria-label={`${r.label} を選択`} checked={selected.has(r.item.id)} onChange={() => toggle(r.item.id)} /> : null) },
+            { key: "item", header: "候補", cell: (r) => (<><Link href={`/extract/jobs/${r.item.jobId}`}><Text bold>{r.label}</Text></Link><div className={styles.sub}>{r.tableLabel}{r.item.operation === "update" ? `（更新 #${r.item.targetId}）` : ""} ・ <Text mono>{r.item.jobId}</Text></div></>) },
+            { key: "val", header: "検証", cell: (r) => (<><StatusBadge status={VALIDATION[blocked(r) ? "error" : "ok"].kind} label={VALIDATION[blocked(r) ? "error" : "ok"].label} />{r.errors.length ? <ul className={styles.msgs}>{r.errors.map((m) => <li key={`${m.field}-${m.message}`}>{m.field}: {m.message}</li>)}</ul> : null}</>) },
+            { key: "st", header: "状態", cell: (r) => (<><StatusBadge status={STAGING_STATUS[statusOf(r)].kind} label={STAGING_STATUS[statusOf(r)].label} />{statusOf(r) === "rejected" && r.item.rejectReason ? <div className={styles.sub}>理由: {r.item.rejectReason}</div> : null}{r.item.reviewedBy ? <div className={styles.sub}>{r.item.reviewedBy} ・ {formatDateTime(r.item.reviewedAt)}</div> : null}</>) },
+            { key: "at", header: "作成", cell: (r) => <Text tone="muted">{formatDateTime(r.item.createdAt)}</Text> },
             {
               key: "act", header: <VisuallyHidden>操作</VisuallyHidden>, align: "right", cell: (r) => (
                 <div className={styles.acts}>
-                  {r.status === "pending" ? (
+                  {statusOf(r) === "pending" ? (
                     <>
-                      <Button variant="small" size="sm" disabled={blocked(r)} aria-label={`${r.label} を承認`} onClick={() => ask("approved", [r.id])}>承認</Button>
-                      <Button variant="small" size="sm" aria-label={`${r.label} を却下`} onClick={() => ask("rejected", [r.id])}>却下</Button>
+                      <Button variant="small" size="sm" disabled={blocked(r)} aria-label={`${r.label} を承認`} onClick={() => ask("approve", [r.item.id])}>承認</Button>
+                      <Button variant="small" size="sm" aria-label={`${r.label} を却下`} onClick={() => ask("reject", [r.item.id])}>却下</Button>
                     </>
                   ) : null}
-                  {r.status === "approved" ? <Button variant="brand" size="sm" leadingIcon={<Database size={14} />} aria-label={`${r.label} を反映`} onClick={() => ask("registered", [r.id])}>反映</Button> : null}
                 </div>
               ),
             },
@@ -89,16 +107,21 @@ export function StagingTable({ initial }: { initial: Row[] }) {
       )}
       <ConfirmDialog
         open={pending !== null}
+        busy={busy}
         onCancel={() => setPending(null)}
         onConfirm={apply}
-        tone={pending?.action === "rejected" ? "danger" : "default"}
+        tone={pending?.action === "reject" ? "danger" : "default"}
         title={pending ? `${targets.length} 件を${ACTION_TEXT[pending.action].title}` : ""}
         description={pending ? ACTION_TEXT[pending.action].desc : undefined}
         confirmLabel={pending ? ACTION_TEXT[pending.action].confirm : ""}
       >
-        <ul className={styles.list}>{targets.map((t) => <li key={t.id}>{t.tableLabel}: {t.label}</li>)}</ul>
+        <ul className={styles.list}>{targets.map((t) => <li key={t.item.id}>{t.tableLabel}: {t.label}</li>)}</ul>
+        {pending?.action === "reject" ? (
+          <Field label="却下の理由（任意・500 文字まで）" htmlFor="reject-reason">
+            <Input id="reject-reason" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} autoComplete="off" />
+          </Field>
+        ) : null}
       </ConfirmDialog>
-      <VisuallyHidden>{selectable.length} 件が選択可能</VisuallyHidden>
     </>
   );
 }

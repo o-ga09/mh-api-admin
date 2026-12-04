@@ -2,10 +2,12 @@ import { notFound } from "next/navigation";
 import { RecordForm } from "@/components/data/RecordForm";
 import { RelatedTables } from "@/components/data/RelatedTables";
 import { Stack, Text } from "@/components/ui/Layout";
+import { ApiErrorState } from "@/components/ui/ApiErrorState";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Tabs } from "@/components/ui/Tabs";
+import { attempt } from "@/lib/api/attempt";
 import { getRecord, getTableDef, isTableKey, listRelated } from "@/lib/data";
 import { formatFullDateTime } from "@/lib/format";
 
@@ -15,14 +17,26 @@ export default async function RecordPage({ params }: { params: Promise<{ table: 
   const { table, id } = await params;
   if (!isTableKey(table)) notFound();
   const def = getTableDef(table)!;
-  const record = await getRecord(table, Number(id));
+  const rowId = Number(id);
+  if (!Number.isInteger(rowId) || rowId < 1) notFound();
+
+  const loaded = await attempt(() => getRecord(table, rowId));
+  if (!loaded.ok) {
+    return (
+      <Stack gap="lg">
+        <PageHeader eyebrow={`${table.toUpperCase()} #${rowId}`} emoji={def.emoji} title="データ編集" breadcrumbs={[{ label: "データ管理", href: "/data" }, { label: def.label, href: `/data/${table}` }, { label: `#${rowId}` }]} />
+        <Card><ApiErrorState error={loaded.error} /></Card>
+      </Stack>
+    );
+  }
+  const record = loaded.data;
   if (!record) notFound();
 
   const title = String(record.values[def.nameKey] ?? `#${record.id}`);
   const businessId = def.businessIdKey ? String(record.values[def.businessIdKey] ?? "") : String(record.id);
 
   const related = await Promise.all(
-    (def.relations ?? []).map(async (rel) => ({ rel, def: getTableDef(rel.table)!, rows: await listRelated(rel.table, rel.fk, businessId) })),
+    (def.relations ?? []).map(async (rel) => ({ rel, def: getTableDef(rel.table)!, result: await attempt(() => listRelated(rel.table, rel.fk, businessId)) })),
   );
 
   return (
@@ -38,12 +52,12 @@ export default async function RecordPage({ params }: { params: Promise<{ table: 
       <Card>
         <Tabs
           items={[
-            { id: "basic", label: "基本情報", content: <RecordForm tableKey={table} tableLabel={def.label} fields={def.fields} initial={record.values} mode="edit" confirmKey={businessId} deleted={Boolean(record.deletedAt)} /> },
+            { id: "basic", label: "基本情報", content: <RecordForm tableKey={table} tableLabel={def.label} fields={def.fields} initial={record.values} mode="edit" recordId={record.id} confirmKey={businessId} deleted={Boolean(record.deletedAt)} /> },
             ...(related.length
               ? [{
                   id: "related",
                   label: "関連データ",
-                  count: related.reduce((n, r) => n + r.rows.length, 0),
+                  count: related.reduce((n, r) => n + (r.result.ok ? r.result.data.total : 0), 0),
                   content: <RelatedTables groups={related} />,
                 }]
               : []),

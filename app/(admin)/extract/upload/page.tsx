@@ -4,15 +4,15 @@ import { Card, CardHeader } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/Status";
 import { DataTable } from "@/components/ui/Table";
-import { TABLES, applyMockState, listJobs } from "@/lib/data";
+import { UnconnectedBadge } from "@/components/ui/Unconnected";
+import { TABLES, listJobs } from "@/lib/data";
 import { formatDateTime } from "@/lib/format";
 import { JOB_STATUS } from "@/lib/status";
 import { Grid, Stack, Text } from "@/components/ui/Layout";
 
 export const metadata = { title: "素材アップロード" };
 
-export default async function UploadPage({ searchParams }: { searchParams: Promise<{ state?: string }> }) {
-  await applyMockState((await searchParams).state);
+export default async function UploadPage() {
   const jobs = (await listJobs()).slice(0, 4);
   return (
     <Stack gap="lg">
@@ -23,7 +23,7 @@ export default async function UploadPage({ searchParams }: { searchParams: Promi
           <UploadForm tables={TABLES.map((t) => ({ key: t.key, label: t.label }))} />
         </Card>
         <Card flush>
-          <CardHeader title="最近のジョブ" actions={<Link href="/extract/jobs">一覧へ</Link>} />
+          <CardHeader title="最近のジョブ" description="抽出ジョブは未接続（モック値）" actions={<><UnconnectedBadge /><Link href="/extract/jobs">一覧へ</Link></>} />
           <DataTable
             caption="最近のジョブ"
             compact

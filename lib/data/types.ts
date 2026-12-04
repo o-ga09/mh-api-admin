@@ -1,4 +1,8 @@
-// 管理画面が扱うデータの型。実装時は Go + GORM の API のレスポンスに合わせて差し替える。
+// 管理画面が扱うデータの型。管理 API（docs/api/openapi.yaml）の応答に合わせる。API 応答の検証は lib/api/schemas.ts。
+
+import type { FieldMessage } from "../api/errors.ts";
+
+export type { FieldMessage };
 
 export type TableKey =
   | "monster"
@@ -26,6 +30,10 @@ export interface FieldDef {
   type: FieldType;
   required?: boolean;
   maxLength?: number;
+  /** number 型の下限 */
+  min?: number;
+  /** 文字列だが数字のみを許す */
+  digits?: boolean;
   options?: readonly string[];
   /** 一覧に列として出す */
   list?: boolean;
@@ -57,16 +65,17 @@ export interface TableDef {
 export interface DataRecord {
   id: number;
   values: Record<string, FieldValue>;
-  createdAt: string;
-  updatedAt: string;
+  createdAt: string | null;
+  updatedAt: string | null;
   deletedAt: string | null;
 }
 
 export interface ListQuery {
+  /** 検索対象の項目（API の searchable）への部分一致 */
   q?: string;
   /** deleted_at が入った行も含める */
   includeDeleted?: boolean;
-  /** select 型カラムの完全一致フィルタ（キー = カラム名） */
+  /** 項目の完全一致フィルタ（キー = API 上の項目名） */
   filters?: Record<string, string>;
   page?: number;
   pageSize?: number;
@@ -93,6 +102,8 @@ export interface HealthCheck {
   checkedAt: string;
   summary: string;
   error?: string;
+  /** 管理 API から取得した実データか。false は固定のモック値（未接続。Issue #16 で接続する） */
+  live: boolean;
 }
 
 export interface HealthSample {
@@ -129,7 +140,8 @@ export interface HealthDetail {
 
 // ---- 抽出 ----
 export type JobStatus = "uploaded" | "extracting" | "extracted" | "approved" | "registered" | "failed" | "rejected";
-export type StagingStatus = "pending" | "approved" | "rejected" | "registered";
+/** API のステージングの状態。承認は本番への反映までを 1 回で行う（pending → registered） */
+export type StagingStatus = "pending" | "registered" | "rejected";
 
 export interface ExtractionJob {
   id: string;
@@ -144,19 +156,25 @@ export interface ExtractionJob {
   failureReason?: string;
 }
 
-export interface Validation {
-  level: "ok" | "warning" | "error";
-  messages: string[];
-}
-
 export interface StagingItem {
-  id: string;
+  id: number;
   jobId: string;
-  table: TableKey;
-  label: string;
-  payload: Record<string, FieldValue>;
-  validation: Validation;
+  /** 抽出元の素材（media.id） */
+  mediaId: number | null;
+  /** データ種別（テーブル名）。未知の種別でも壊れないよう string */
+  resource: string;
+  operation: "create" | "update";
+  targetId: number | null;
+  extracted: Record<string, unknown>;
+  corrected: Record<string, unknown> | null;
+  /** 承認時に反映される値（corrected があればそれ、なければ extracted） */
+  payload: Record<string, unknown>;
+  validationErrors: FieldMessage[];
   status: StagingStatus;
+  rejectReason: string | null;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  appliedId: number | null;
   createdAt: string;
 }
 
@@ -165,9 +183,12 @@ export interface AuditEntry {
   id: number;
   at: string;
   actor: string;
-  table: TableKey;
+  actorSub: string;
+  /** 対象テーブル（API の値。未知の種別でも壊れないよう string） */
+  table: string;
   primaryKey: string;
   operation: "create" | "update" | "delete";
+  stagingId: number | null;
 }
 
 export interface DashboardData {
@@ -178,5 +199,4 @@ export interface DashboardData {
   recentAudit: AuditEntry[];
 }
 
-/** 画面確認用のモック状態（?state=loading|empty|error）。実 API への差し替え時に削除する */
-export type MockState = "loading" | "empty" | "error";
+export type ValidationLevel = "ok" | "error";

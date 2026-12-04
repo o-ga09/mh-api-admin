@@ -56,11 +56,13 @@ interface ConfirmProps {
   description?: ReactNode;
   confirmLabel: string;
   tone?: "default" | "danger";
+  /** 実行中（二重送信を防ぐ。ボタンを押せなくする） */
+  busy?: boolean;
   children?: ReactNode;
 }
 
 /** 確認ダイアログ。書き込み・削除の前に必ず挟む（差分などは children に） */
-export function ConfirmDialog({ open, onCancel, onConfirm, title, description, confirmLabel, tone = "default", children }: ConfirmProps) {
+export function ConfirmDialog({ open, onCancel, onConfirm, title, description, confirmLabel, tone = "default", busy, children }: ConfirmProps) {
   return (
     <Dialog
       open={open}
@@ -70,11 +72,11 @@ export function ConfirmDialog({ open, onCancel, onConfirm, title, description, c
       tone={tone}
       footer={
         <>
-          <Button variant="secondary" onClick={onCancel}>
+          <Button variant="secondary" onClick={onCancel} disabled={busy}>
             キャンセル
           </Button>
-          <Button variant={tone === "danger" ? "danger" : "brand"} onClick={onConfirm}>
-            {confirmLabel}
+          <Button variant={tone === "danger" ? "danger" : "brand"} onClick={onConfirm} disabled={busy}>
+            {busy ? "処理中…" : confirmLabel}
           </Button>
         </>
       }

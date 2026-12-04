@@ -1,5 +1,5 @@
-import { MOCK_NOW, apiHistory } from "./mock-db";
-import type { DeploymentInfo, HealthCheck, HealthDetail, PodInfo } from "./types";
+import { MOCK_NOW, apiHistory } from "./db.ts";
+import type { DeploymentInfo, HealthCheck, HealthDetail, PodInfo } from "../types";
 
 const CHECKED_AT = "2026-12-03T21:25:00+09:00";
 
@@ -16,12 +16,13 @@ const PODS: PodInfo[] = [
   { name: "mh-api-agent-7c5b9d8f4-hv6sl", workload: "agent", ready: "0/1", phase: "CrashLoopBackOff", restarts: 14, age: "2h", status: "error" },
 ];
 
-export async function getHealthChecks(): Promise<HealthCheck[]> {
+/** 固定のモック値（live: false）。管理 API に未接続の項目（API 死活・R2・Pod 状態。Issue #16 で接続）と、モック時のデータベース */
+export function mockHealthChecks(): HealthCheck[] {
   const bad = DEPLOYMENTS.filter((d) => d.status === "error").length;
   return [
-    { key: "api", label: "API", target: "api.mh-api.com /v1/health", status: "ok", responseMs: 178, checkedAt: CHECKED_AT, summary: "HTTP 200" },
-    { key: "db", label: "データベース", target: "本番 MySQL（クラスタ内）", status: "ok", responseMs: 24, checkedAt: CHECKED_AT, summary: "接続できます" },
-    { key: "r2", label: "ストレージ", target: "Cloudflare R2", status: "ok", responseMs: 96, checkedAt: CHECKED_AT, summary: "バケットに到達できます" },
+    { key: "api", label: "API", target: "api.mh-api.com /v1/health", status: "ok", responseMs: 178, checkedAt: CHECKED_AT, summary: "HTTP 200", live: false },
+    { key: "db", label: "データベース", target: "本番 MySQL（クラスタ内）", status: "ok", responseMs: 24, checkedAt: CHECKED_AT, summary: "接続できます", live: false },
+    { key: "r2", label: "ストレージ", target: "Cloudflare R2", status: "ok", responseMs: 96, checkedAt: CHECKED_AT, summary: "バケットに到達できます", live: false },
     {
       key: "k8s",
       label: "実行基盤",
@@ -31,12 +32,13 @@ export async function getHealthChecks(): Promise<HealthCheck[]> {
       checkedAt: CHECKED_AT,
       summary: bad ? `${DEPLOYMENTS.length} 件中 ${bad} 件の Deployment が異常` : "すべて稼働中",
       error: bad ? "mh-api-agent: 0/1 Ready" : undefined,
+      live: false,
     },
   ];
 }
 
-export async function getHealthDetail(): Promise<HealthDetail> {
-  const checks = await getHealthChecks();
+/** ヘルス詳細のモック（履歴・Deployment・Pod はすべて未接続） */
+export function mockHealthDetail(checks: HealthCheck[]): HealthDetail {
   const history = [
     { key: "api" as const, label: "API", at: "2026-12-03T21:25:00+09:00", status: "ok" as const, responseMs: 178 },
     { key: "db" as const, label: "データベース", at: "2026-12-03T21:25:00+09:00", status: "ok" as const, responseMs: 24 },

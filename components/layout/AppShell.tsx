@@ -3,7 +3,7 @@
 import { Menu, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { Suspense, use, useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { NAV } from "./nav";
 import { ThemeSwitcher } from "./ThemeSwitcher";
@@ -20,8 +20,18 @@ interface Props {
   user: { name: string; email: string };
   /** サインアウトの Server Action */
   signOutAction: () => Promise<void>;
-  stagingCount: number;
+  /** 承認待ちの件数。API の応答を待たずにシェルを表示するため Promise で受け取る。取得できなかったときは null（バッジを出さない） */
+  stagingCount: Promise<number | null>;
   dataTables: ShellNavTable[];
+}
+
+function CountBadge({ count }: { count: Promise<number | null> }) {
+  const n = use(count) ?? 0;
+  return n > 0 ? (
+    <span className={styles.badge} aria-label={`${n} 件`}>
+      {n}
+    </span>
+  ) : null;
 }
 
 /** 左にサイドメニュー、右にメイン画面。タブレット幅以下ではメニューを折りたたむ（ログイン画面は使わない） */
@@ -62,16 +72,15 @@ export function AppShell({ children, user, signOutAction, stagingCount, dataTabl
                 {section.items.map((item) => {
                   const active = isActive(item.href, item.prefix);
                   const Icon = item.icon;
-                  const count = item.badge === "staging" ? stagingCount : 0;
                   return (
                     <li key={item.href}>
                       <Link href={item.href} className={styles.link} aria-current={active && pathname === item.href ? "page" : undefined} data-active={active} onClick={close}>
                         <Icon size={18} aria-hidden="true" />
                         {item.label}
-                        {count > 0 ? (
-                          <span className={styles.badge} aria-label={`${count} 件`}>
-                            {count}
-                          </span>
+                        {item.badge === "staging" ? (
+                          <Suspense fallback={null}>
+                            <CountBadge count={stagingCount} />
+                          </Suspense>
                         ) : null}
                       </Link>
                       {item.href === "/data" && active ? (

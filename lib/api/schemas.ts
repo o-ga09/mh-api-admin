@@ -1,0 +1,101 @@
+import { z } from "zod";
+
+// docs/api/openapi.yaml の応答スキーマ。API の応答がこの形から外れたら ApiResponseError にする（画面が壊れた値を黙って使わない）。
+// 必要な項目だけを検証し、知らない項目は無視する（API に項目が増えても壊れない）。
+
+const time = z.string().nullish().transform((v) => v ?? null);
+const fieldError = z.object({ field: z.string(), message: z.string() });
+
+export const ApiErrorBody = z.object({ error: z.object({ code: z.string(), message: z.string(), fields: z.array(fieldError).nullish() }) });
+
+/** 値は varchar（文字列）が大半で、armor の防御力・耐性と skill_level.level だけが整数 */
+const Value = z.union([z.string(), z.number(), z.null()]);
+
+export const RecordSchema = z.object({
+  id: z.number().int(),
+  values: z.record(z.string(), Value),
+  createdAt: time,
+  updatedAt: time,
+  deletedAt: time,
+});
+
+const pageOf = <T extends z.ZodType>(item: T) => z.object({ items: z.array(item), total: z.number().int(), page: z.number().int(), pageSize: z.number().int() });
+
+export const RecordPageSchema = pageOf(RecordSchema);
+
+export const StagingStatusSchema = z.enum(["pending", "registered", "rejected"]);
+
+const jsonObject = z.record(z.string(), z.unknown());
+
+export const StagingItemSchema = z.object({
+  id: z.number().int(),
+  jobId: z.string(),
+  mediaId: z.number().int().nullish().transform((v) => v ?? null),
+  resource: z.string(),
+  operation: z.enum(["create", "update"]),
+  targetId: z.number().int().nullish().transform((v) => v ?? null),
+  extracted: jsonObject,
+  corrected: jsonObject.nullish().transform((v) => v ?? null),
+  payload: jsonObject,
+  validationErrors: z.array(fieldError).nullish().transform((v) => v ?? []),
+  status: StagingStatusSchema,
+  rejectReason: z.string().nullish().transform((v) => v ?? null),
+  reviewedBy: z.string().nullish().transform((v) => v ?? null),
+  reviewedAt: time,
+  appliedId: z.number().int().nullish().transform((v) => v ?? null),
+  createdAt: z.string(),
+});
+
+export const StagingPageSchema = pageOf(StagingItemSchema);
+
+export const AuditEntrySchema = z.object({
+  id: z.number().int(),
+  at: z.string(),
+  actor: z.string(),
+  actorSub: z.string().nullish().transform((v) => v ?? ""),
+  table: z.string(),
+  primaryKey: z.string(),
+  operation: z.enum(["create", "update", "delete"]),
+  stagingId: z.number().int().nullish().transform((v) => v ?? null),
+});
+
+export const AuditPageSchema = pageOf(AuditEntrySchema);
+
+export const HealthSchema = z.object({
+  db: z.object({
+    status: z.enum(["ok", "error"]),
+    responseMs: z.number(),
+    checkedAt: z.string(),
+    error: z.string().nullish().transform((v) => v ?? null),
+  }),
+});
+
+export const MediaSchema = z.object({
+  id: z.number().int(),
+  kind: z.enum(["image", "video"]),
+  key: z.string(),
+  filename: z.string(),
+  contentType: z.string(),
+  size: z.number(),
+  createdAt: z.string(),
+});
+
+export const UploadUrlSchema = z.object({
+  media: MediaSchema,
+  url: z.string(),
+  method: z.literal("PUT"),
+  headers: z.record(z.string(), z.string()),
+  expiresAt: z.string(),
+});
+
+export const ViewUrlSchema = z.object({ media: MediaSchema, url: z.string(), expiresAt: z.string() });
+
+export type RecordDto = z.infer<typeof RecordSchema>;
+export type RecordPageDto = z.infer<typeof RecordPageSchema>;
+export type StagingItemDto = z.infer<typeof StagingItemSchema>;
+export type StagingPageDto = z.infer<typeof StagingPageSchema>;
+export type AuditEntryDto = z.infer<typeof AuditEntrySchema>;
+export type HealthDto = z.infer<typeof HealthSchema>;
+export type MediaDto = z.infer<typeof MediaSchema>;
+export type UploadUrlDto = z.infer<typeof UploadUrlSchema>;
+export type ViewUrlDto = z.infer<typeof ViewUrlSchema>;

@@ -5,38 +5,52 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge, StatusDot } from "@/components/ui/Status";
 import { Notice } from "@/components/ui/States";
 import { DataTable } from "@/components/ui/Table";
-import { applyMockState, getHealthDetail } from "@/lib/data";
+import { ApiErrorState } from "@/components/ui/ApiErrorState";
+import { UnconnectedBadge, UnconnectedNotice } from "@/components/ui/Unconnected";
+import { attempt } from "@/lib/api/attempt";
+import { getHealthDetail } from "@/lib/data";
 import { formatDateTime, formatMs } from "@/lib/format";
 import { healthKind } from "@/lib/status";
 import { Grid, Stack, Text } from "@/components/ui/Layout";
 
 export const metadata = { title: "ヘルス" };
 
-export default async function HealthPage({ searchParams }: { searchParams: Promise<{ state?: string }> }) {
-  await applyMockState((await searchParams).state);
-  const { checks, apiHistory, history, deployments, pods } = await getHealthDetail();
+export default async function HealthPage() {
+  const detail = await attempt(getHealthDetail);
+  if (!detail.ok) {
+    return (
+      <Stack gap="lg">
+        <PageHeader eyebrow="HEALTH" emoji="🩺" title="ヘルス" description="MH-API の稼働状態です。" />
+        <Card><ApiErrorState error={detail.error} /></Card>
+      </Stack>
+    );
+  }
+  const { checks, apiHistory, history, deployments, pods } = detail.data;
+  // 管理 API に繋がっているのはデータベースの死活だけ。ほかはモック値なので、異常の検知・通知の対象にしない（Issue #16 で接続する）
   const failing = deployments.filter((d) => d.status === "error");
   const last = apiHistory[apiHistory.length - 1];
   const peak = Math.max(...apiHistory.map((s) => s.responseMs ?? 0));
 
   return (
     <Stack gap="lg">
-      <PageHeader eyebrow="HEALTH" emoji="🩺" title="ヘルス" description="Vercel Cron が 5 分間隔で取得した結果です。異常は画面表示のみで、通知は行いません。判定は 正常 / 異常 の 2 段階です。" />
+      <PageHeader eyebrow="HEALTH" emoji="🩺" title="ヘルス" description="データベースの接続可否だけを、開いた時点の管理 API の応答で表示します。Vercel Cron による 5 分間隔の取得・履歴・Deployment / Pod は未接続です。異常は画面表示のみで、通知は行いません。" />
 
-      {failing.length ? <Notice tone="danger" title="異常な Deployment があります">{failing.map((d) => `${d.name}: ${d.note ?? "Ready ではありません"}`).join(" / ")}</Notice> : null}
+      <UnconnectedNotice title="データベース以外の項目は未接続です（Issue #16 で対応）">API の死活・ストレージ（R2）・実行基盤、応答時間の推移、Deployment / Pod、取得履歴は固定のモック値です。</UnconnectedNotice>
+
+      {failing.length ? <Notice tone="warning" title="（モック値）異常な Deployment があります">{failing.map((d) => `${d.name}: ${d.note ?? "Ready ではありません"}`).join(" / ")}</Notice> : null}
 
       <Grid>
         {checks.map((c) => <HealthCard key={c.key} check={c} />)}
       </Grid>
 
       <Card>
-        <CardHeader title="API の応答時間" description={`api.mh-api.com /v1/health ・ 直近 48 時間（2 時間ごと）。現在 ${formatMs(last.responseMs)}、最大 ${formatMs(peak)}`} />
+        <CardHeader title="API の応答時間" actions={<UnconnectedBadge />} description={`api.mh-api.com /v1/health ・ 直近 48 時間（2 時間ごと）。現在 ${formatMs(last.responseMs)}、最大 ${formatMs(peak)}`} />
         <LineChart samples={apiHistory} label={`API の応答時間の推移（ミリ秒）。現在 ${last.responseMs} ミリ秒、期間内の最大 ${peak} ミリ秒`} />
       </Card>
 
       <Grid variant="two">
         <Card flush>
-          <CardHeader title="Deployment" description="namespace: mh-api" />
+          <CardHeader title="Deployment" description="namespace: mh-api" actions={<UnconnectedBadge />} />
           <DataTable
             caption="Deployment の状態"
             compact
@@ -51,7 +65,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
           />
         </Card>
         <Card flush>
-          <CardHeader title="Pod" description="API / MCP / agent" />
+          <CardHeader title="Pod" description="API / MCP / agent" actions={<UnconnectedBadge />} />
           <DataTable
             caption="Pod の状態"
             compact
@@ -69,7 +83,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
       </Grid>
 
       <Card flush>
-        <CardHeader title="取得履歴" description="直近の取得結果（新しい順）" />
+        <CardHeader title="取得履歴" description="直近の取得結果（新しい順）" actions={<UnconnectedBadge />} />
         <DataTable
           caption="取得履歴"
           compact

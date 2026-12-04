@@ -8,7 +8,7 @@ export default function ErrorPage({ error, reset }: { error: Error & { digest?: 
   return (
     <Card>
       <ErrorState title="データを取得できませんでした" actions={<Button variant="secondary" onClick={reset}>再読み込み</Button>}>
-        API からの取得に失敗しました。時間をおいて、もう一度お試しください。{error.digest ? `（エラー ID: ${error.digest}）` : null}
+        予期しないエラーが発生しました。時間をおいて、もう一度お試しください。{error.digest ? `（エラー ID: ${error.digest}）` : null}
       </ErrorState>
     </Card>
   );

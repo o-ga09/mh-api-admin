@@ -1,5 +1,5 @@
 // 画面確認用のスクリーンショットを docs/screenshots に出力する。
-// 事前に、同じ AUTH_SECRET と ALLOWED_SUBS=screenshot-owner を環境変数に置いて `npm run dev -- -p 3100` を起動しておく。
+// 事前に、同じ AUTH_SECRET と ALLOWED_SUBS=screenshot-owner、ADMIN_DATA_SOURCE=mock（固定のダミーデータ。DB なしで撮れる）を環境変数に置いて `npm run dev -- -p 3100` を起動しておく。
 // 全画面が認証必須のため、ログイン画面以外は、AUTH_SECRET で署名した検証用のセッション Cookie を付けて開く（実際の Google ログインは使わない）。
 import { encode } from "next-auth/jwt";
 import { chromium } from "playwright";
@@ -69,17 +69,8 @@ await shot("staging-approve-dialog", "/staging", {
     await p.waitForTimeout(400);
   },
 });
-await shot("state-empty", "/data/monster?state=empty");
 await shot("state-no-match", "/data/monster?q=zzzz");
-await shot("state-error", "/data/monster?state=error");
-{
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  const page = await ctx.newPage();
-  await page.goto(BASE + "/data/monster?state=loading", { waitUntil: "commit" });
-  await page.waitForTimeout(1200);
-  await page.screenshot({ path: `${OUT}state-loading.png` });
-  await ctx.close();
-}
+// 読み込み中・エラー（401 / 403 / 5xx / API 未設定）の実画面は、API の応答を差し替えて確認する（README の「画面の状態の確認」）。
 // タブレット幅
 await shot("tablet-dashboard", "/", { width: 820, height: 1100 });
 await shot("tablet-menu-open", "/data/monster", {

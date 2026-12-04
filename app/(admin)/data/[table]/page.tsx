@@ -1,6 +1,8 @@
 import { Plus } from "lucide-react";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { ApiErrorState } from "@/components/ui/ApiErrorState";
+import { attempt } from "@/lib/api/attempt";
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -10,11 +12,14 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Pagination } from "@/components/ui/Pagination";
 import { EmptyState } from "@/components/ui/States";
 import { DataTable, type Column } from "@/components/ui/Table";
-import { applyMockState, getTableDef, isTableKey, listRecords, type DataRecord } from "@/lib/data";
+import { getTableDef, isTableKey, listRecords, type DataRecord } from "@/lib/data";
 import { formatDateTime } from "@/lib/format";
+import { first, pageParam, type SearchParams } from "@/lib/search-params";
 
 type Params = { table: string };
-type Search = { q?: string; deleted?: string; page?: string; state?: string; [k: string]: string | undefined };
+type Search = SearchParams;
+
+const PAGE_SIZE = 20;
 
 export async function generateMetadata({ params }: { params: Promise<Params> }) {
   const def = getTableDef((await params).table);
@@ -26,25 +31,31 @@ export default async function TableListPage({ params, searchParams }: { params: 
   const sp = await searchParams;
   if (!isTableKey(table)) notFound();
   const def = getTableDef(table)!;
-  const mock = await applyMockState(sp.state);
 
+  const q = first(sp.q)?.slice(0, 200) ?? "";
   const selectFields = def.fields.filter((f) => f.type === "select" && f.list);
-  const filters = Object.fromEntries(selectFields.map((f) => [f.key, sp[`f_${f.key}`] ?? ""]).filter(([, v]) => v));
-  const page = Math.max(1, Number(sp.page) || 1);
-  const includeDeleted = sp.deleted === "1";
-  const result = mock === "empty" ? { items: [], total: 0, page: 1, pageSize: 10 } : await listRecords(table, { q: sp.q, includeDeleted, filters, page });
-  const hasFilter = Boolean(sp.q || includeDeleted || Object.keys(filters).length);
+  const filters = Object.fromEntries(selectFields.map((f) => [f.key, first(sp[`f_${f.key}`]) ?? ""]).filter(([, v]) => v));
+  const page = pageParam(sp.page);
+  const includeDeleted = first(sp.deleted) === "1";
+  const listed = await attempt(() => listRecords(table, { q, includeDeleted, filters, page, pageSize: PAGE_SIZE }));
+  const hasFilter = Boolean(q || includeDeleted || Object.keys(filters).length);
 
   const hrefFor = (p: number) => {
     const qs = new URLSearchParams();
-    for (const [k, v] of Object.entries(sp)) if (v && k !== "page") qs.set(k, v);
+    for (const [k, raw] of Object.entries(sp)) {
+      const v = first(raw);
+      if (v && k !== "page") qs.set(k, v);
+    }
     qs.set("page", String(Math.max(1, p)));
     return `/data/${table}?${qs}`;
   };
 
-  const listed = def.fields.filter((f) => f.list);
+  // 最後のページより先を指定されたら、最後のページへ（総件数があるのに空表示にならないように）
+  if (listed.ok && listed.data.items.length === 0 && listed.data.total > 0 && page > 1) redirect(hrefFor(Math.ceil(listed.data.total / PAGE_SIZE)));
+
+  const listColumns = def.fields.filter((f) => f.list);
   const columns: Column<DataRecord>[] = [
-    ...listed.map<Column<DataRecord>>((f, i) => ({
+    ...listColumns.map<Column<DataRecord>>((f, i) => ({
       key: f.key,
       header: f.label,
       numeric: f.type === "number",
@@ -70,15 +81,17 @@ export default async function TableListPage({ params, searchParams }: { params: 
         actions={<ButtonLink variant="brand" href={`/data/${table}/new`} leadingIcon={<Plus size={16} />}>新規作成</ButtonLink>}
       />
       <Card flush>
-        <RecordToolbar label={def.label} clearHref={`/data/${table}`} q={sp.q ?? ""} includeDeleted={includeDeleted} selectFields={selectFields} selected={Object.fromEntries(selectFields.map((f) => [f.key, sp[`f_${f.key}`] ?? ""]))} hasFilter={hasFilter} />
-        {result.items.length === 0 ? (
+        <RecordToolbar label={def.label} clearHref={`/data/${table}`} q={q} includeDeleted={includeDeleted} selectFields={selectFields} selected={Object.fromEntries(selectFields.map((f) => [f.key, first(sp[`f_${f.key}`]) ?? ""]))} hasFilter={hasFilter} />
+        {!listed.ok ? (
+          <ApiErrorState error={listed.error} />
+        ) : listed.data.items.length === 0 ? (
           <EmptyState emoji={hasFilter ? "🔎" : "🗂️"} title={hasFilter ? "条件に一致するデータがありません" : `${def.label}のデータはまだありません`} actions={hasFilter ? <ButtonLink variant="secondary" size="sm" href={`/data/${table}`}>条件をクリア</ButtonLink> : <ButtonLink variant="brand" size="sm" href={`/data/${table}/new`}>最初の 1 件を作成</ButtonLink>}>
             {hasFilter ? "検索語やフィルタを変えてみてください。" : "新規作成するか、素材から抽出して登録できます。"}
           </EmptyState>
         ) : (
           <>
-            <DataTable caption={`${def.label}の一覧`} rows={result.items} rowKey={(r) => r.id} columns={columns} isDim={(r) => Boolean(r.deletedAt)} />
-            <Pagination page={result.page} pageSize={result.pageSize} total={result.total} hrefFor={hrefFor} />
+            <DataTable caption={`${def.label}の一覧`} rows={listed.data.items} rowKey={(r) => r.id} columns={columns} isDim={(r) => Boolean(r.deletedAt)} />
+            <Pagination page={listed.data.page} pageSize={listed.data.pageSize} total={listed.data.total} hrefFor={hrefFor} />
           </>
         )}
       </Card>

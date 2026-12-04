@@ -1,11 +1,19 @@
-import type { FieldDef, TableDef, TableKey } from "./types";
+import type { FieldDef, TableDef, TableKey } from "./types.ts";
+
+// 項目名・必須・最大長・型は docs/api/openapi.yaml と Go の internal/model/definitions.go（API 上の名前）に合わせる。
+// 食い違いは schema.test.ts が definitions.go を読んで検出する。ラベル・絵文字・関連・選択肢は画面側の定義。
 
 const ELEMENTS = ["火", "水", "雷", "氷", "龍", "毒", "麻痺", "睡眠", "爆破", "なし"] as const;
 const SLOTS = ["頭", "胴", "腕", "腰", "脚"] as const;
+const ATTACKS = ["斬", "打", "弾"] as const;
+const WEAK_ELEMENTS = ["火", "水", "雷", "氷", "龍"] as const;
+const BUSINESS_ID_HELP = "業務 ID。一意（作成後は変更できません）";
 
-const name = (label = "名称"): FieldDef => ({ key: "name", label, type: "text", required: true, maxLength: 100, list: true });
+const name = (label = "名称"): FieldDef => ({ key: "name", label, type: "text", required: true, maxLength: 255, list: true });
 const imageUrl: FieldDef = { key: "image_url", label: "画像 URL", type: "text", maxLength: 255, help: "R2 上の画像から選択・アップロード（実装時）" };
-const weak = (key: string, label: string): FieldDef => ({ key, label, type: "number", help: "0〜3" });
+const monsterId = (required: boolean, list = false): FieldDef => ({ key: "monster_id", label: "モンスター ID", type: "text", required, maxLength: 10, list, help: "存在するモンスターの業務 ID" });
+// 弱点の倍率などは varchar（文字列）で持つ
+const weak = (key: string, label: string): FieldDef => ({ key, label, type: "text", maxLength: 255, help: "0〜3" });
 
 export const TABLES: readonly TableDef[] = [
   {
@@ -17,12 +25,12 @@ export const TABLES: readonly TableDef[] = [
     nameKey: "name",
     primary: true,
     fields: [
-      { key: "monster_id", label: "モンスター ID", type: "text", required: true, maxLength: 50, list: true, help: "業務 ID。一意" },
+      { key: "monster_id", label: "モンスター ID", type: "text", required: true, maxLength: 10, list: true, help: "業務 ID。一意（作成後は変更できません）" },
       name("名前"),
-      { key: "name_en", label: "名前（英語）", type: "text", maxLength: 100, list: true },
-      { key: "another_name", label: "別名", type: "text", maxLength: 100 },
-      { key: "element", label: "属性", type: "select", options: ELEMENTS, list: true },
-      { key: "description", label: "説明", type: "textarea", maxLength: 1000 },
+      { key: "name_en", label: "名前（英語）", type: "text", maxLength: 255, list: true },
+      { key: "another_name", label: "別名", type: "text", maxLength: 255 },
+      { key: "element", label: "属性", type: "select", options: ELEMENTS, maxLength: 255, list: true },
+      { key: "description", label: "説明", type: "textarea", maxLength: 255 },
     ],
     relations: [
       { table: "weakness", fk: "monster_id", label: "弱点" },
@@ -40,12 +48,7 @@ export const TABLES: readonly TableDef[] = [
     businessIdKey: "item_id",
     nameKey: "name",
     primary: true,
-    fields: [
-      { key: "item_id", label: "アイテム ID", type: "text", required: true, maxLength: 50, list: true },
-      name(),
-      imageUrl,
-      { key: "monster_id", label: "モンスター ID", type: "text", maxLength: 50, list: true },
-    ],
+    fields: [{ key: "item_id", label: "アイテム ID", type: "text", required: true, maxLength: 10, list: true, help: BUSINESS_ID_HELP }, name(), imageUrl, monsterId(false, true)],
   },
   {
     key: "weapon",
@@ -56,17 +59,17 @@ export const TABLES: readonly TableDef[] = [
     nameKey: "name",
     primary: true,
     fields: [
-      { key: "weapon_id", label: "武器 ID", type: "text", required: true, maxLength: 50, list: true },
+      { key: "weapon_id", label: "武器 ID", type: "text", required: true, maxLength: 255, list: true, help: BUSINESS_ID_HELP },
       name(),
       imageUrl,
-      { key: "rarerity", label: "レア度", type: "number", list: true, help: "カラム名は現行のまま（rarerity）" },
-      { key: "attack", label: "攻撃力", type: "number", list: true },
-      { key: "element_attack", label: "属性値", type: "number" },
-      { key: "shapness", label: "斬れ味", type: "text", maxLength: 50, help: "カラム名は現行のまま（shapness）" },
-      { key: "critical", label: "会心率（%）", type: "number" },
-      { key: "skill_1", label: "スキル 1", type: "text", maxLength: 100 },
-      { key: "skill_2", label: "スキル 2", type: "text", maxLength: 100 },
-      { key: "description", label: "説明", type: "textarea", maxLength: 500 },
+      { key: "rarity", label: "レア度", type: "text", maxLength: 255, list: true, help: "「レア8」のような文字列" },
+      { key: "attack", label: "攻撃力", type: "text", maxLength: 255, list: true },
+      { key: "element_attack", label: "属性値", type: "text", maxLength: 255 },
+      { key: "sharpness", label: "斬れ味", type: "text", maxLength: 255 },
+      { key: "critical", label: "会心率", type: "text", maxLength: 255 },
+      { key: "skill_1", label: "スキル 1", type: "text", maxLength: 255 },
+      { key: "skill_2", label: "スキル 2", type: "text", maxLength: 255 },
+      { key: "description", label: "説明", type: "textarea", maxLength: 255 },
     ],
   },
   {
@@ -78,15 +81,15 @@ export const TABLES: readonly TableDef[] = [
     nameKey: "name",
     primary: true,
     fields: [
-      { key: "armor_id", label: "防具 ID", type: "text", required: true, maxLength: 50, list: true },
+      { key: "armor_id", label: "防具 ID", type: "text", required: true, maxLength: 255, list: true, help: BUSINESS_ID_HELP },
       name(),
-      { key: "slot", label: "部位", type: "select", options: SLOTS, required: true, list: true },
+      { key: "slot", label: "スロット", type: "select", options: SLOTS, maxLength: 255, list: true },
       { key: "defense", label: "防御力", type: "number", list: true },
-      { key: "fire_res", label: "火耐性", type: "number" },
-      { key: "water_res", label: "水耐性", type: "number" },
-      { key: "thunder_res", label: "雷耐性", type: "number" },
-      { key: "ice_res", label: "氷耐性", type: "number" },
-      { key: "dragon_res", label: "龍耐性", type: "number" },
+      { key: "fire_resistance", label: "火耐性", type: "number" },
+      { key: "water_resistance", label: "水耐性", type: "number" },
+      { key: "lightning_resistance", label: "雷耐性", type: "number" },
+      { key: "ice_resistance", label: "氷耐性", type: "number" },
+      { key: "dragon_resistance", label: "龍耐性", type: "number" },
     ],
     relations: [
       { table: "armor_skill", fk: "armor_id", label: "スキル" },
@@ -102,7 +105,7 @@ export const TABLES: readonly TableDef[] = [
     nameKey: "name",
     primary: true,
     fields: [
-      { key: "skill_id", label: "スキル ID", type: "text", required: true, maxLength: 50, list: true },
+      { key: "skill_id", label: "スキル ID", type: "text", required: true, maxLength: 10, list: true, help: BUSINESS_ID_HELP },
       name(),
       { key: "description", label: "説明", type: "textarea", maxLength: 500, list: true },
     ],
@@ -112,11 +115,12 @@ export const TABLES: readonly TableDef[] = [
     key: "weakness",
     label: "弱点",
     emoji: "🎯",
-    description: "モンスターごとの弱点（属性・物理）",
+    description: "モンスターの部位ごとの弱点（属性・物理）",
     businessIdKey: null,
     nameKey: "monster_id",
     fields: [
-      { key: "monster_id", label: "モンスター ID", type: "text", required: true, maxLength: 50, list: true },
+      monsterId(true, true),
+      { key: "part_id", label: "部位 ID", type: "text", required: true, maxLength: 255, list: true },
       weak("fire", "火"),
       weak("water", "水"),
       weak("lightning", "雷"),
@@ -125,8 +129,10 @@ export const TABLES: readonly TableDef[] = [
       weak("slashing", "斬"),
       weak("blow", "打"),
       weak("bullet", "弾"),
-      { key: "first_weak_attack", label: "第 1 弱点（物理）", type: "select", options: ["斬", "打", "弾"], list: true },
-      { key: "first_weak_element", label: "第 1 弱点（属性）", type: "select", options: ["火", "水", "雷", "氷", "龍"], list: true },
+      { key: "first_weak_attack", label: "第 1 弱点（物理）", type: "select", options: ATTACKS, maxLength: 255, list: true },
+      { key: "second_weak_attack", label: "第 2 弱点（物理）", type: "select", options: ATTACKS, maxLength: 255 },
+      { key: "first_weak_element", label: "第 1 弱点（属性）", type: "select", options: WEAK_ELEMENTS, maxLength: 255, list: true },
+      { key: "second_weak_element", label: "第 2 弱点（属性）", type: "select", options: WEAK_ELEMENTS, maxLength: 255 },
     ],
   },
   {
@@ -136,7 +142,7 @@ export const TABLES: readonly TableDef[] = [
     description: "生息地",
     businessIdKey: "field_id",
     nameKey: "name",
-    fields: [{ key: "field_id", label: "フィールド ID", type: "text", required: true, maxLength: 50, list: true }, name(), imageUrl, { key: "monster_id", label: "モンスター ID", type: "text", maxLength: 50, list: true }],
+    fields: [{ key: "field_id", label: "フィールド ID", type: "text", required: true, maxLength: 10, list: true, help: BUSINESS_ID_HELP }, name(), imageUrl, monsterId(true, true)],
   },
   {
     key: "product",
@@ -146,24 +152,24 @@ export const TABLES: readonly TableDef[] = [
     businessIdKey: "product_id",
     nameKey: "name",
     fields: [
-      { key: "product_id", label: "作品 ID", type: "text", required: true, maxLength: 50, list: true },
+      { key: "product_id", label: "作品 ID", type: "text", required: true, maxLength: 255, list: true, help: BUSINESS_ID_HELP },
       name(),
-      { key: "publish_year", label: "発売年", type: "number", list: true },
-      { key: "total_sales", label: "累計販売数", type: "number", list: true },
-      { key: "monster_id", label: "モンスター ID", type: "text", maxLength: 50 },
+      { key: "publish_year", label: "発売年", type: "text", maxLength: 20, list: true },
+      { key: "total_sales", label: "累計販売数", type: "text", maxLength: 255, list: true },
+      monsterId(true),
     ],
   },
   {
     key: "part",
     label: "部位",
     emoji: "🦴",
-    description: "モンスターの部位（カラム名 decription は現行のまま）",
+    description: "モンスターの部位",
     businessIdKey: "part_id",
     nameKey: "part_id",
     fields: [
-      { key: "part_id", label: "部位 ID", type: "text", required: true, maxLength: 50, list: true },
-      { key: "decription", label: "説明", type: "textarea", maxLength: 500, list: true },
-      { key: "monster_id", label: "モンスター ID", type: "text", maxLength: 50, list: true },
+      { key: "part_id", label: "部位 ID", type: "text", required: true, maxLength: 10, list: true, help: BUSINESS_ID_HELP },
+      monsterId(true, true),
+      { key: "description", label: "説明", type: "textarea", maxLength: 255, list: true },
     ],
   },
   {
@@ -173,7 +179,7 @@ export const TABLES: readonly TableDef[] = [
     description: "モンスターのテーマ曲",
     businessIdKey: "music_id",
     nameKey: "name",
-    fields: [{ key: "music_id", label: "楽曲 ID", type: "text", required: true, maxLength: 50, list: true }, name(), { key: "url", label: "URL", type: "text", maxLength: 255 }, { key: "monster_id", label: "モンスター ID", type: "text", maxLength: 50, list: true }],
+    fields: [{ key: "music_id", label: "楽曲 ID", type: "text", required: true, maxLength: 10, list: true, help: BUSINESS_ID_HELP }, monsterId(true, true), name(), { key: "url", label: "URL", type: "text", maxLength: 255 }],
   },
   {
     key: "tribe",
@@ -183,11 +189,11 @@ export const TABLES: readonly TableDef[] = [
     businessIdKey: "tribe_id",
     nameKey: "name_ja",
     fields: [
-      { key: "tribe_id", label: "種族 ID", type: "text", required: true, maxLength: 50, list: true },
-      { key: "name_ja", label: "名称（日本語）", type: "text", required: true, maxLength: 100, list: true },
-      { key: "name_en", label: "名称（英語）", type: "text", maxLength: 100, list: true },
-      { key: "description", label: "説明", type: "textarea", maxLength: 500 },
-      { key: "monster_id", label: "モンスター ID", type: "text", maxLength: 50 },
+      { key: "tribe_id", label: "種族 ID", type: "text", required: true, maxLength: 10, list: true, help: BUSINESS_ID_HELP },
+      { key: "name_ja", label: "名称（日本語）", type: "text", required: true, maxLength: 255, list: true },
+      { key: "name_en", label: "名称（英語）", type: "text", required: true, maxLength: 255, list: true },
+      { key: "description", label: "説明", type: "textarea", maxLength: 255 },
+      monsterId(true),
     ],
   },
   {
@@ -198,9 +204,9 @@ export const TABLES: readonly TableDef[] = [
     businessIdKey: null,
     nameKey: "monster_id",
     fields: [
-      { key: "monster_id", label: "モンスター ID", type: "text", required: true, maxLength: 50, list: true },
-      { key: "ranking", label: "順位", type: "number", required: true, list: true },
-      { key: "vote_year", label: "投票年", type: "number", required: true, list: true },
+      monsterId(true, true),
+      { key: "ranking", label: "順位", type: "text", required: true, maxLength: 10, digits: true, list: true, help: "数字のみ" },
+      { key: "vote_year", label: "投票年", type: "text", required: true, maxLength: 20, digits: true, list: true, help: "数字のみ" },
     ],
   },
   {
@@ -211,10 +217,10 @@ export const TABLES: readonly TableDef[] = [
     businessIdKey: "skill_level_id",
     nameKey: "skill_level_id",
     fields: [
-      { key: "skill_level_id", label: "スキルレベル ID", type: "text", required: true, maxLength: 50, list: true },
-      { key: "skill_id", label: "スキル ID", type: "text", required: true, maxLength: 50, list: true },
-      { key: "level", label: "レベル", type: "number", required: true, list: true },
-      { key: "description", label: "説明", type: "textarea", maxLength: 500, list: true },
+      { key: "skill_level_id", label: "スキルレベル ID", type: "text", required: true, maxLength: 10, list: true, help: BUSINESS_ID_HELP },
+      { key: "skill_id", label: "スキル ID", type: "text", required: true, maxLength: 10, list: true },
+      { key: "level", label: "レベル", type: "number", required: true, min: 1, list: true },
+      { key: "description", label: "説明", type: "textarea", required: true, maxLength: 500, list: true },
     ],
   },
   {
@@ -225,9 +231,9 @@ export const TABLES: readonly TableDef[] = [
     businessIdKey: null,
     nameKey: "skill_name",
     fields: [
-      { key: "armor_id", label: "防具 ID", type: "text", required: true, maxLength: 50, list: true },
-      { key: "skill_id", label: "スキル ID", type: "text", required: true, maxLength: 50, list: true },
-      { key: "skill_name", label: "スキル名", type: "text", required: true, maxLength: 100, list: true },
+      { key: "armor_id", label: "防具 ID", type: "text", required: true, maxLength: 255, list: true },
+      { key: "skill_id", label: "スキル ID", type: "text", required: true, maxLength: 255, list: true },
+      { key: "skill_name", label: "スキル名", type: "text", required: true, maxLength: 255, list: true },
     ],
   },
   {
@@ -238,9 +244,9 @@ export const TABLES: readonly TableDef[] = [
     businessIdKey: null,
     nameKey: "item_name",
     fields: [
-      { key: "armor_id", label: "防具 ID", type: "text", required: true, maxLength: 50, list: true },
-      { key: "item_id", label: "アイテム ID", type: "text", required: true, maxLength: 50, list: true },
-      { key: "item_name", label: "アイテム名", type: "text", required: true, maxLength: 100, list: true },
+      { key: "armor_id", label: "防具 ID", type: "text", required: true, maxLength: 255, list: true },
+      { key: "item_id", label: "アイテム ID", type: "text", required: true, maxLength: 255, list: true },
+      { key: "item_name", label: "アイテム名", type: "text", required: true, maxLength: 255, list: true },
     ],
   },
 ];
