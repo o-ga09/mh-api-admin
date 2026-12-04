@@ -8,7 +8,7 @@ decision-makers: o-ga09
 
 ## Context and Problem Statement
 
-このリポジトリには、MH-API 本体の `db/migrations` のコピー（`internal/testdb/mhapi/*.sql`、テスト用）と、管理画面専用スキーマの DDL（`migrations/admin_001_init.sql`。手で `sed` して `mysql` に流す形）が混在していた。コピーは MH-API 側が変わるたびに食い違う二重管理で、管理画面専用スキーマの適用は手作業で、デプロイと結びついていない。どこが何の正で、誰がどう適用するかを決める。
+このリポジトリには、MH-API 本体の `db/migrations` のコピー（`internal/testdb/mhapi/*.sql`、テスト用）と、管理画面専用スキーマの DDL（`migrations/admin_001_init.sql`（のち `admin_002_media.sql`）。手で `sed` して `mysql` に流す形）が混在していた。コピーは MH-API 側が変わるたびに食い違う二重管理で、管理画面専用スキーマの適用は手作業で、デプロイと結びついていない。どこが何の正で、誰がどう適用するかを決める。
 
 ## Decision Drivers
 

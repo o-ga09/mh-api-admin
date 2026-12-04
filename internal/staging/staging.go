@@ -21,7 +21,48 @@ import (
 type Service struct {
 	Conns *db.Conns
 	Repo  repository.Staging
+	Media repository.Media // 素材のメタデータ（Create で mediaId の存在を確かめる）
 	Data  *service.Data
+}
+
+// CreateInput は HTTP から候補を登録する入力。Extracted は抽出した JSON オブジェクトの生の本文
+// （数値の精度を保つため、いったん map に通さない）。
+type CreateInput struct {
+	JobID     string
+	Resource  string
+	Operation string
+	TargetID  *uint64
+	MediaID   *uint64
+	Extracted json.RawMessage
+}
+
+// Create は抽出結果を pending で登録する。jobId は必須で、mediaId があれば素材が存在することを確かめる。
+// 項目の形式の検証エラーは拒否せず validation_errors に保存する（承認時に再検証する。Submit と同じ）。
+// 本番テーブルは変更しないので、監査ログは記録しない。
+func (s *Service) Create(ctx context.Context, in CreateInput) (*model.StagingItem, error) {
+	if _, ok := audit.ActorFrom(ctx); !ok {
+		return nil, service.ErrNoActor
+	}
+	if in.JobID == "" {
+		return nil, &service.ValidationError{Fields: []model.FieldError{{Field: "jobId", Message: "必須です"}}}
+	}
+	if in.MediaID != nil {
+		_, err := s.Media.Get(s.Conns.Write.WithContext(ctx), *in.MediaID)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, &service.ValidationError{Fields: []model.FieldError{{Field: "mediaId", Message: "存在しない素材です"}}}
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	item := &model.StagingItem{
+		JobID: in.JobID, MediaID: in.MediaID, Resource: in.Resource, Operation: in.Operation,
+		TargetID: in.TargetID, Extracted: string(in.Extracted),
+	}
+	if err := s.Submit(ctx, item); err != nil {
+		return nil, err
+	}
+	return s.Repo.Get(s.Conns.Write.WithContext(ctx), item.ID)
 }
 
 // Submit は候補を pending で保存する。抽出パイプラインから使う入口（HTTP には出していない）。

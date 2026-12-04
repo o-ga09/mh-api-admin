@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/o-ga09/mh-api-admin/internal/app"
+	"github.com/o-ga09/mh-api-admin/internal/config"
 	"github.com/o-ga09/mh-api-admin/internal/middleware"
 	"github.com/o-ga09/mh-api-admin/internal/model"
 	"github.com/o-ga09/mh-api-admin/internal/testdb"
@@ -28,8 +29,16 @@ type client struct {
 
 func newClient(t *testing.T) (*client, *testdb.Env, *app.App) {
 	t.Helper()
+	return newClientWith(t, func(*config.Config) {})
+}
+
+// newClientWith は設定を書き換えてから組み立てる（R2 を有効にするときなど）。
+func newClientWith(t *testing.T, mut func(*config.Config)) (*client, *testdb.Env, *app.App) {
+	t.Helper()
 	env := testdb.New(t)
-	a := app.Build(env.Conns, env.Config, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	cfg := env.Config
+	mut(&cfg)
+	a := app.Build(env.Conns, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	srv := httptest.NewServer(testMux(a.Server))
 	t.Cleanup(srv.Close)
 	return &client{t: t, srv: srv, sec: env.Config.Auth.SharedSecret, sub: "sub-owner", em: "owner@example.com"}, env, a
@@ -124,7 +133,7 @@ func TestAdminFlow(t *testing.T) {
 	st, body = c.do("GET", "/api/admin/audit?table=monster&operation=update", nil)
 	expect(t, st, 200, body)
 	items := body["items"].([]any)
-	if len(items) != 1 || items[0].(map[string]any)["actor"] != "owner@example.com" || items[0].(map[string]any)["primaryKey"] != id {
+	if len(items) != 1 || items[0].(map[string]any)["actor"] != "owner@example.com" || items[0].(map[string]any)["actorSub"] != "sub-owner" || items[0].(map[string]any)["primaryKey"] != id {
 		t.Fatalf("audit: %v", body)
 	}
 	_, body = c.do("GET", "/api/admin/audit", nil)
@@ -181,7 +190,8 @@ func TestAuthRequiredOnEveryAdminRoute(t *testing.T) {
 		{"GET", "/api/admin/health"}, {"GET", "/api/admin/resources"},
 		{"GET", "/api/admin/data/monster"}, {"POST", "/api/admin/data/monster"},
 		{"GET", "/api/admin/data/monster/1"}, {"PUT", "/api/admin/data/monster/1"}, {"DELETE", "/api/admin/data/monster/1"},
-		{"GET", "/api/admin/staging"}, {"GET", "/api/admin/staging/1"},
+		{"GET", "/api/admin/staging"}, {"POST", "/api/admin/staging"}, {"GET", "/api/admin/staging/1"},
+		{"POST", "/api/admin/media/upload-url"}, {"GET", "/api/admin/media/1/url"},
 		{"POST", "/api/admin/staging/1/approve"}, {"POST", "/api/admin/staging/1/reject"},
 		{"GET", "/api/admin/audit"},
 	}

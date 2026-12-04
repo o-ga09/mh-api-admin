@@ -1,0 +1,76 @@
+{
+  "_comment": "Go (internal/middleware) と TypeScript (lib/api/sign.ts) で共有する署名のテストベクトル。変更したら両側のテストを通すこと。",
+  "cases": [
+    {
+      "name": "simple GET",
+      "timestamp": 1800000000,
+      "sub": "118234567890123456789",
+      "email": "owner@example.com",
+      "method": "GET",
+      "target": "/api/admin/health",
+      "canonicalTarget": "/api/admin/health",
+      "signature": "3ad200b3bb4107df745df1481c901f95c16005860639f14815d829e63c6db41d"
+    },
+    {
+      "name": "query keys sorted",
+      "timestamp": 1800000000,
+      "sub": "118234567890123456789",
+      "email": "owner@example.com",
+      "method": "GET",
+      "target": "/api/admin/data/monster?pageSize=20\u0026page=2\u0026q=abc",
+      "canonicalTarget": "/api/admin/data/monster?page=2\u0026pageSize=20\u0026q=abc",
+      "signature": "0aa66ee1ee05aba86808bb347165e89f3198176b4032ed716766d16e6c229432"
+    },
+    {
+      "name": "reserved characters are percent-encoded",
+      "timestamp": 1800000001,
+      "sub": "sub-1",
+      "email": "owner@example.com",
+      "method": "GET",
+      "target": "/api/admin/audit?actor=a%20b\u0026from=2020-01-01T00:00:00Z\u0026q=a+b%2Fc",
+      "canonicalTarget": "/api/admin/audit?actor=a%20b\u0026from=2020-01-01T00%3A00%3A00Z\u0026q=a%20b%2Fc",
+      "signature": "aa45bfad867b12c01fccd58e5f6a6d3baf1391ee43fa1b38041ce653821b7086"
+    },
+    {
+      "name": "non-ASCII is UTF-8 percent-encoded",
+      "timestamp": 1800000002,
+      "sub": "sub-1",
+      "email": "owner@example.com",
+      "method": "GET",
+      "target": "/api/admin/data/monster?q=%E3%83%AA%E3%82%AA%E3%83%AC%E3%82%A6%E3%82%B9\u0026x=~-_.",
+      "canonicalTarget": "/api/admin/data/monster?q=%E3%83%AA%E3%82%AA%E3%83%AC%E3%82%A6%E3%82%B9\u0026x=~-_.",
+      "signature": "16e7262d74df2dbffb8fca90bc44a6e1a9cf0fbe0eb931bef8e68e998d13f344"
+    },
+    {
+      "name": "repeated keys keep order",
+      "timestamp": 1800000003,
+      "sub": "sub-1",
+      "email": "owner@example.com",
+      "method": "GET",
+      "target": "/api/admin/data/item?tag=b\u0026tag=a\u0026a=1",
+      "canonicalTarget": "/api/admin/data/item?a=1\u0026tag=b\u0026tag=a",
+      "signature": "35c0e5ecbbd48245024292f58988bbfb32fd37fa77f58c7e5600b36850108846"
+    },
+    {
+      "name": "POST with empty email",
+      "timestamp": 1800000004,
+      "sub": "sub-2",
+      "email": "",
+      "method": "POST",
+      "target": "/api/admin/data/monster",
+      "canonicalTarget": "/api/admin/data/monster",
+      "signature": "5e13fa9c48d1d84481a19efa464d5d5fe4978ff0068a2cb6b671f397feafc407"
+    },
+    {
+      "name": "path with decoded segment",
+      "timestamp": 1800000005,
+      "sub": "sub-1",
+      "email": "Owner@Example.com",
+      "method": "DELETE",
+      "target": "/api/admin/data/monster/42",
+      "canonicalTarget": "/api/admin/data/monster/42",
+      "signature": "dba2bd992a361127ae0b058ec9ee700d7c394e52a20d578acd13bf694844c434"
+    }
+  ],
+  "secret": "vector-secret-vector-secret-vector-00"
+}

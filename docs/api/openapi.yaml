@@ -46,7 +46,9 @@ tags:
   - name: data
     description: データ種別（15 テーブル）の一覧・取得・作成・更新・論理削除
   - name: staging
-    description: 抽出結果の候補の一覧・承認・却下
+    description: 抽出結果の候補の登録・一覧・承認・却下
+  - name: media
+    description: 素材（画像・動画）の R2 への署名付き URL の発行（アップロード用 PUT / 閲覧用 GET）
   - name: audit
     description: 書き込みの監査ログ
 paths:
@@ -191,6 +193,40 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
   /api/admin/staging:
+    post:
+      operationId: createStaging
+      tags: [staging]
+      summary: 抽出結果の候補を登録（pending）
+      description: |
+        抽出結果を `pending` で登録する。承認されるまで本番テーブルには入らない（承認・却下は既存のエンドポイント）。
+        `jobId` は必須で、抽出ジョブとの紐づけ。`mediaId`（任意）は抽出元の素材（`POST /api/admin/media/upload-url` の `media.id`）で、存在しなければ 422。
+        `extracted` の項目の形式の誤りは拒否せず、`validationErrors` に保存する（承認時に再検証して、誤りがあれば承認できない）。
+        未知の `resource`、`operation: update` で `targetId` がない、`extracted` が JSON オブジェクトでない場合は 400。
+        本番テーブルを変更しないので、監査ログは記録しない。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [jobId, resource, extracted]
+              properties:
+                jobId: { type: string, maxLength: 64 }
+                resource: { type: string, description: データ種別（テーブル名） }
+                operation: { type: string, enum: [create, update], default: create }
+                targetId: { type: integer, format: int64, minimum: 1, description: operation が update のとき対象行の id }
+                mediaId: { type: integer, format: int64, minimum: 1, nullable: true }
+                extracted: { type: object, additionalProperties: true, description: 抽出した JSON（項目名 → 値） }
+      responses:
+        "201":
+          description: 登録したステージング
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StagingItem" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
     get:
       operationId: listStaging
       tags: [staging]
@@ -228,6 +264,74 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /api/admin/media/upload-url:
+    post:
+      operationId: issueUploadUrl
+      tags: [media]
+      summary: 素材のアップロード用（PUT）署名付き URL を発行
+      description: |
+        非公開バケット（`mh-api-admin-media`、ADR-0005）への PUT 用の署名付き URL を返し、素材のメタデータ（`media`）を保存する。
+        キーはサーバーが `<種別>s/<yyyy>/<mm>/<dd>/<uuid>.<拡張子>`（UTC の日付、拡張子は content-type から決める）で作る。ファイル名はキーに使わず、表示用に保存するだけ。
+        URL は `Content-Type` と `Content-Length`（= `size`）を署名に含むので、クライアントは返した `headers` を付けて、`size` バイトの本体を PUT する。申告と違う型・サイズは R2 が拒否する。
+        有効期限は既定 10 分（`R2_UPLOAD_URL_TTL`）。許可する content-type は、image: png / jpeg / webp / gif、video: mp4 / webm / quicktime（拡張子は png / jpg・jpeg / webp / gif / mp4 / webm / mov で、content-type と一致が必要）。
+        最大サイズは既定で画像 20 MiB・動画 1 GiB（`R2_MAX_IMAGE_BYTES` / `R2_MAX_VIDEO_BYTES`）。
+        R2 の設定（`R2_ACCOUNT_ID` など）がなければ 503。実際にアップロードされたかは確認しない。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, filename, contentType, size]
+              properties:
+                kind: { $ref: "#/components/schemas/MediaKind" }
+                filename: { type: string, maxLength: 255, example: boss.png, description: 元のファイル名（パス区切り・制御文字は不可。拡張子は content-type と一致） }
+                contentType: { type: string, example: image/png }
+                size: { type: integer, format: int64, minimum: 1, description: 本体のバイト数 }
+      responses:
+        "201":
+          description: 発行した URL と素材のメタデータ
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  media: { $ref: "#/components/schemas/Media" }
+                  url: { type: string, format: uri, description: PUT 先の署名付き URL }
+                  method: { type: string, enum: [PUT] }
+                  headers:
+                    type: object
+                    additionalProperties: { type: string }
+                    description: PUT 時に必ず付けるヘッダー（Content-Type）
+                  expiresAt: { type: string, format: date-time }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/admin/media/{id}/url:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      operationId: issueViewUrl
+      tags: [media]
+      summary: 素材の閲覧用（GET）署名付き URL を発行
+      description: 有効期限は既定 5 分（`R2_VIEW_URL_TTL`）。R2 の設定がなければ 503。
+      responses:
+        "200":
+          description: 発行した URL と素材のメタデータ
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  media: { $ref: "#/components/schemas/Media" }
+                  url: { type: string, format: uri }
+                  expiresAt: { type: string, format: date-time }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /api/admin/staging/{id}:
     parameters:
       - $ref: "#/components/parameters/id"
@@ -403,6 +507,11 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+    Unavailable:
+      description: 機能が設定されていない（R2 の環境変数が未設定のときの素材 API）
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
     ValidationFailed:
       description: 検証エラー（型・必須・長さ・業務 ID の一意性・参照先の存在・業務 ID の不変）
       content:
@@ -425,7 +534,7 @@ components:
           properties:
             code:
               type: string
-              enum: [bad_request, unauthorized, forbidden, not_found, conflict, validation_failed, internal]
+              enum: [bad_request, unauthorized, forbidden, not_found, conflict, validation_failed, unavailable, internal]
             message: { type: string }
             fields:
               type: array
@@ -489,6 +598,7 @@ components:
       properties:
         id: { type: integer, format: int64 }
         jobId: { type: string }
+        mediaId: { type: integer, format: int64, nullable: true, description: 抽出元の素材（Media.id） }
         resource: { type: string }
         operation: { type: string, enum: [create, update] }
         targetId: { type: integer, format: int64, nullable: true, description: update のとき対象行の id }
@@ -508,6 +618,20 @@ components:
         reviewedBy: { type: string, nullable: true, description: レビューした人の email }
         reviewedAt: { type: string, format: date-time, nullable: true }
         appliedId: { type: integer, format: int64, nullable: true, description: 反映した本番の行 id }
+        createdAt: { type: string, format: date-time }
+    MediaKind:
+      type: string
+      enum: [image, video]
+    Media:
+      type: object
+      description: R2 の素材のメタデータ。実体は非公開バケットにあり、閲覧は署名付き URL だけ。
+      properties:
+        id: { type: integer, format: int64 }
+        kind: { $ref: "#/components/schemas/MediaKind" }
+        key: { type: string, example: images/2026/12/04/0b5c2f9e-8c61-4a0c-9d57-3f1d2a6b7c80.png }
+        filename: { type: string, description: 元のファイル名（表示用） }
+        contentType: { type: string }
+        size: { type: integer, format: int64 }
         createdAt: { type: string, format: date-time }
     AuditEntry:
       type: object

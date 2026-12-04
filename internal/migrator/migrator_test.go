@@ -61,7 +61,7 @@ func TestUpDownStatusInAdminSchema(t *testing.T) {
 		t.Fatalf("up = %d, %v (want %d)", n, err, len(st))
 	}
 	// 管理画面専用スキーマ内にテーブルと履歴テーブルができる。
-	for _, tbl := range []string{"audit_log", "staging_item", migrator.HistoryTable} {
+	for _, tbl := range []string{"audit_log", "staging_item", "media_asset", migrator.HistoryTable} {
 		var cnt int
 		if err := root.QueryRow("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=? AND table_name=?", name, tbl).Scan(&cnt); err != nil || cnt != 1 {
 			t.Errorf("table %s.%s missing (count=%d, err=%v)", name, tbl, cnt, err)

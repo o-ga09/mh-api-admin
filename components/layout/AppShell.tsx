@@ -16,12 +16,16 @@ export interface ShellNavTable {
 
 interface Props {
   children: ReactNode;
+  /** ログイン中の操作者（表示用） */
+  user: { name: string; email: string };
+  /** サインアウトの Server Action */
+  signOutAction: () => Promise<void>;
   stagingCount: number;
   dataTables: ShellNavTable[];
 }
 
 /** 左にサイドメニュー、右にメイン画面。タブレット幅以下ではメニューを折りたたむ（ログイン画面は使わない） */
-export function AppShell({ children, stagingCount, dataTables }: Props) {
+export function AppShell({ children, user, signOutAction, stagingCount, dataTables }: Props) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
 
@@ -92,12 +96,14 @@ export function AppShell({ children, stagingCount, dataTables }: Props) {
           <ThemeSwitcher />
           <div className={styles.user}>
             <div>
-              <span className={styles.userName}>o-ga09</span>
+              <span className={styles.userName}>{user.name}</span>
               <span className={styles.userMeta}>オーナー</span>
             </div>
-            <Link href="/login" className={styles.signout}>
-              サインアウト
-            </Link>
+            <form action={signOutAction}>
+              <button type="submit" className={styles.signout}>
+                サインアウト
+              </button>
+            </form>
           </div>
         </div>
       </aside>

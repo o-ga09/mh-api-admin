@@ -15,7 +15,9 @@ import (
 	"github.com/o-ga09/mh-api-admin/internal/config"
 	"github.com/o-ga09/mh-api-admin/internal/db"
 	"github.com/o-ga09/mh-api-admin/internal/httpapi"
+	"github.com/o-ga09/mh-api-admin/internal/media"
 	"github.com/o-ga09/mh-api-admin/internal/middleware"
+	"github.com/o-ga09/mh-api-admin/internal/model"
 	"github.com/o-ga09/mh-api-admin/internal/repository"
 	"github.com/o-ga09/mh-api-admin/internal/service"
 	"github.com/o-ga09/mh-api-admin/internal/staging"
@@ -41,7 +43,16 @@ func New(cfg config.Config, log *slog.Logger) (*App, error) {
 func Build(conns *db.Conns, cfg config.Config, log *slog.Logger) *App {
 	admin := cfg.DB.AdminName
 	data := &service.Data{Conns: conns, Audit: audit.NewRecorder(admin)}
-	stg := &staging.Service{Conns: conns, Repo: repository.Staging{Table: admin + ".staging_item"}, Data: data}
+	mediaRepo := repository.Media{Table: admin + ".media_asset"}
+	stg := &staging.Service{Conns: conns, Repo: repository.Staging{Table: admin + ".staging_item"}, Media: mediaRepo, Data: data}
+	var presigner media.Presigner // R2 が未設定なら nil（素材の API は 503）
+	if cfg.R2.Enabled() {
+		presigner = media.NewS3Presigner(cfg.R2)
+	}
+	med := media.New(conns, mediaRepo, presigner, media.Options{
+		UploadExpiry: cfg.R2.UploadExpiry, ViewExpiry: cfg.R2.ViewExpiry,
+		MaxBytes: map[string]int64{model.MediaImage: cfg.R2.MaxImageBytes, model.MediaVideo: cfg.R2.MaxVideoBytes},
+	})
 	aud := &service.AuditList{Conns: conns, Repo: repository.Audit{Table: admin + ".audit_log"}}
 	auth := &middleware.HMACAuth{
 		Secret:        cfg.Auth.SharedSecret,
@@ -49,7 +60,7 @@ func Build(conns *db.Conns, cfg config.Config, log *slog.Logger) *App {
 		AllowedSubs:   cfg.Auth.AllowedSubs,
 		MaxSkew:       cfg.Auth.MaxSkew,
 	}
-	return &App{Conns: conns, Data: data, Staging: stg, Server: httpapi.NewServer(data, stg, aud, auth, log)}
+	return &App{Conns: conns, Data: data, Staging: stg, Server: httpapi.NewServer(data, stg, aud, med, auth, log)}
 }
 
 func (a *App) Close() error { return a.Conns.Close() }

@@ -125,3 +125,23 @@ func (s Staging) MarkReviewed(tx *gorm.DB, id uint64, status string, sub, email 
 		"updated_at":        now,
 	}).Error
 }
+
+// Media は素材（R2 のオブジェクト）のメタデータ。
+type Media struct {
+	Table string // 例: mh_admin.media_asset
+}
+
+func (m Media) Create(db *gorm.DB, a *model.MediaAsset) error {
+	now := time.Now().UTC()
+	a.CreatedAt, a.UpdatedAt = now, now
+	return db.Table(m.Table).Create(a).Error
+}
+
+// Get は id で引く。見つからなければ gorm.ErrRecordNotFound。
+func (m Media) Get(db *gorm.DB, id uint64) (*model.MediaAsset, error) {
+	var a model.MediaAsset
+	if err := db.Table(m.Table).Where("id = ?", id).Take(&a).Error; err != nil {
+		return nil, err
+	}
+	return &a, nil
+}

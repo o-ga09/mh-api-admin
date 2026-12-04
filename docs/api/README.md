@@ -31,7 +31,8 @@ internal/model      データ種別の定義（15 テーブル）・検証・管
 internal/repository GORM でのテーブル操作（接続は呼び出し側が渡す）
 internal/service    検証 + トランザクション + 監査ログ（Echo に依存しない）
 internal/audit      監査ログの記録
-internal/staging    ステージングの承認・却下
+internal/staging    ステージングの登録・承認・却下
+internal/media      素材の R2 署名付き URL（aws-sdk-go-v2 の S3 presign）とメタデータ
 migrations          管理画面専用スキーマのマイグレーション（sql-migrate 形式。cmd/migrate が embed して実行）と、権限付与の雛形（grants.sql.tmpl）
 cmd/migrate         マイグレーションの実行（-command up|down|status|new。ArgoCD PreSync の Job）
 internal/migrator   sql-migrate での実行（履歴は管理画面専用スキーマ内の admin_migrations）

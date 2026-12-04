@@ -2,7 +2,7 @@
 
 MH-API 管理画面（個人用）。設計は [docs/](docs/README.md) を参照。API 仕様（OpenAPI）は [公開ドキュメント](https://o-ga09.github.io/mh-api-admin/)（`main` へのマージ後に GitHub Pages で公開）。
 
-> 現状はデザイン・UI の実装のみ。データはすべて固定のモックで、DB・認証・R2・Vertex AI・k8s には接続しない。
+> 現状: Google ログイン + 許可リストの認証（Auth.js）と、管理 API への署名付きリクエストの共通ヘルパーまで。画面のデータはまだ固定のモックで、R2・Vertex AI・k8s には接続しない。
 
 ## 開発
 
@@ -11,8 +11,9 @@ npm install
 npm run dev          # http://localhost:3000
 npm run lint
 npm run build
+npm test              # 署名・許可リスト・ルート保護の単体テスト（Go 側は go test ./internal/middleware）
 node scripts/check-contrast.mjs        # ライト/ダークの文字コントラスト(WCAG AA 4.5:1)を検証
-node scripts/screenshots.mjs           # dev サーバー(-p 3100)を起動した状態で docs/screenshots/ に出力
+node scripts/screenshots.mjs           # AUTH_SECRET と ALLOWED_SUBS=screenshot-owner を付けた dev サーバー(-p 3100)を起動した状態で docs/screenshots/ に出力
 ```
 
 画面確認用に、各一覧・ダッシュボード・ヘルス等は `?state=loading|empty|error` で読み込み中・空・エラーの見た目を確認できる（モック専用。`lib/data/mock-state.ts` ごと実 API 差し替え時に削除）。
@@ -31,6 +32,8 @@ node scripts/screenshots.mjs           # dev サーバー(-p 3100)を起動し�
 | `app/(admin)/…` | サイドメニュー付きの各画面。`app/login` はシェルなし |
 | `components/ui` | 共通コンポーネント（Button / Badge / Status / Card / Form / Table / Tabs / Dialog / FileDropzone など） |
 | `components/layout` | アプリシェル、サイドメニュー、配色・テーマ切替 |
+| `auth.ts`, `proxy.ts`, `lib/auth` | Auth.js（Google ログイン + 許可リスト）、全画面の保護（Next.js 16 の proxy）、操作者の取得 `requireOperator()` |
+| `lib/api` | 管理 API への HMAC 署名付き fetch `signedFetch()`（Go の `internal/middleware` と同じ署名。テストベクトルは `testdata/`） |
 | `lib/data` | **データ取得の唯一の入口**。いまはモック。Go + GORM の API に差し替えるときはここだけを変える |
 
 ## 配色

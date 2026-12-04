@@ -11,6 +11,7 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"github.com/o-ga09/mh-api-admin/internal/handler"
+	"github.com/o-ga09/mh-api-admin/internal/media"
 	"github.com/o-ga09/mh-api-admin/internal/middleware"
 	"github.com/o-ga09/mh-api-admin/internal/service"
 	"github.com/o-ga09/mh-api-admin/internal/staging"
@@ -23,16 +24,17 @@ type Server struct {
 	Data    *service.Data
 	Staging *staging.Service
 	Audit   *service.AuditList
+	Media   *media.Service
 	adapter *handler.Adapter
 	initErr error // 設定の読み込みに失敗したとき。全リクエストを 500 にする
 }
 
 // NewServer はハンドラの集合を作る。共通のミドルウェアスタックは middleware.Standard。
-func NewServer(data *service.Data, stg *staging.Service, aud *service.AuditList, auth middleware.Authenticator, log *slog.Logger) *Server {
+func NewServer(data *service.Data, stg *staging.Service, aud *service.AuditList, med *media.Service, auth middleware.Authenticator, log *slog.Logger) *Server {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Server{Data: data, Staging: stg, Audit: aud, adapter: handler.New(log, middleware.Standard(log, auth)...)}
+	return &Server{Data: data, Staging: stg, Audit: aud, Media: med, adapter: handler.New(log, middleware.Standard(log, auth)...)}
 }
 
 // Unavailable は初期化に失敗したときの Server。すべてのリクエストに 500 を返す（詳細はログにだけ出す）。
@@ -72,9 +74,12 @@ func (s *Server) Routes() []Route {
 		{"PUT", "/data/{type}/{id}", s.UpdateData, []string{"type", "id"}},
 		{"DELETE", "/data/{type}/{id}", s.DeleteData, []string{"type", "id"}},
 		{"GET", "/staging", s.ListStaging, nil},
+		{"POST", "/staging", s.CreateStaging, nil},
 		{"GET", "/staging/{id}", s.GetStaging, []string{"id"}},
 		{"POST", "/staging/{id}/approve", s.ApproveStaging, []string{"id"}},
 		{"POST", "/staging/{id}/reject", s.RejectStaging, []string{"id"}},
+		{"POST", "/media/upload-url", s.IssueUploadURL, nil},
+		{"GET", "/media/{id}/url", s.IssueViewURL, []string{"id"}},
 		{"GET", "/audit", s.ListAudit, nil},
 	}
 }
