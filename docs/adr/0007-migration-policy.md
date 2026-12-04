@@ -31,7 +31,7 @@ Chosen option: "MH-API 本体のコピーを消し、テストでは `AutoMigrat
 - **テスト・ローカル開発用の DB**は、このリポジトリのモデル（`internal/model` の `Resource` 定義。列名は実スキーマの誤字 `rarerity` / `shapness` / `decription` / `aprt_id` に合わせてある）から作る GORM の構造体に対して `AutoMigrate` で作る。`AutoMigrate` を呼ぶコードは `internal/testdb` に閉じる。本番用の起動経路（`route.go` / `internal/app`）が `testdb` を import しないこと、他のパッケージが `AutoMigrate` / `Migrator` を呼ばないことを `internal/testdb/guard_test.go` が検査する。実行時にも、接続先の DB 名が `mh_t_*`（テスト）・`mh_local*`（ローカル）でなければ拒否する。**本番の MH-API の DB には `AutoMigrate` を実行しない**
 - `AutoMigrate` は MH-API の実スキーマと完全には一致しない（外部キー制約、複合主キー、一部のインデックス、一部の列の NULL 可否）。テスト用の近似であり、制約は `internal/testdb/README.md` と [04-migrations.md](../04-migrations.md) に書く
 - **管理画面専用スキーマ**（ステージング・監査・メディア・ヘルス履歴など）は、このリポジトリの `migrations/*.sql`（sql-migrate 形式）で管理する。ツールは MH-API と同じ [sql-migrate](https://github.com/rubenv/sql-migrate)。`cmd/migrate`（`-command up|down|status|new`）が SQL を embed したバイナリで、MH-API と同じ `./migrate -command up` の使い方。履歴テーブルは管理画面専用スキーマ内の `admin_migrations`（MH-API 本体の `gorp_migrations` とは別スキーマ・別名で衝突しない）
-- **実行**は ArgoCD の PreSync フックの Job（infra リポジトリ。container 名 `migration`、`./migrate -command up`、`DATABASE_URL` は SealedSecret）。接続ユーザーはスキーマの作成・変更ができるユーザーで、実行時の Read / Write ユーザーとは別
+- **実行**は ArgoCD の PreSync フックの Job（infra リポジトリ。マニフェストの実体は infra の `manifests/mh-api-admin/` だけで、このリポジトリには置かない。container 名 `migration`、`./migrate -command up`、`DATABASE_URL` は SealedSecret）。接続ユーザーはスキーマの作成・変更ができるユーザーで、実行時の Read / Write ユーザーとは別
 - **GRANT（Read / Write ユーザーの権限付与）はマイグレーションに入れない**。パスワードを含み、Git に入れられないため。`migrations/grants.sql.tmpl` を、管理者が値を置換して実行する冪等な手順として残す（`CREATE USER IF NOT EXISTS` + `ALTER USER`。再実行でパスワードを更新できる）。手順は [04-migrations.md](../04-migrations.md)
 
 ### Consequences
