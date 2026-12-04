@@ -38,6 +38,8 @@ Read / Write ユーザーの作成と権限付与はパスワードを含むた�
 
 ## infra への追加手順（オーナーが行う）
 
+infra 側の PR（ドラフト）: https://github.com/o-ga09/infra/pull/25。
+
 マニフェストのサンプルは `deploy/k8s/`。infra（`github.com/o-ga09/infra`）は `main` に入ると ArgoCD が本番へ自動反映するため、**PR を作ってオーナーがレビュー・マージする**。このリポジトリから infra へ直接 push しない。
 
 1. アプリのイメージをビルドして push する（`make docker-build` 相当: `docker build --platform linux/amd64 -t <registry>/mh-api-admin-migration:<sha> --target deploy-migration .`）。レジストリは MH-API と同じ Artifact Registry（`asia-northeast1-docker.pkg.dev/mh-api-389212/mh-api/`）を想定
@@ -46,7 +48,7 @@ Read / Write ユーザーの作成と権限付与はパスワードを含むた�
 
    ```sh
    kubectl -n mh-api-admin create secret generic mh-api-admin-secret \
-     --from-file=DATABASE_URL=<(printf '%s' "$DATABASE_URL") --dry-run=client -o yaml \
+     --from-literal=DATABASE_URL="$DATABASE_URL" --dry-run=client -o yaml \
      | kubeseal --format yaml --controller-name=sealed-secrets --controller-namespace=kube-system \
      > manifests/mh-api-admin/sealed-secret.yaml
    ```
