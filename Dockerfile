@@ -13,6 +13,11 @@ FROM golang:${GO_VERSION}-bookworm AS go
 #-----------------------------------------------
 FROM node:${NODE_VERSION}-bookworm-slim AS builder
 
+# slim には CA 証明書が無く、go mod download が proxy.golang.org に TLS 接続できないため入れる
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
 COPY --from=go /usr/local/go /usr/local/go
 ENV PATH="/usr/local/go/bin:${PATH}" \
     NEXT_TELEMETRY_DISABLED=1
