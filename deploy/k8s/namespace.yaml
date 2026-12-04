@@ -1,5 +1,0 @@
-# infra: manifests/mh-api-admin/namespace.yaml（サンプル）
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: mh-api-admin

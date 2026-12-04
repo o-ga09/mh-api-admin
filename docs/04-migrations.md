@@ -38,9 +38,7 @@ Read / Write ユーザーの作成と権限付与はパスワードを含むた�
 
 ## infra への追加手順（オーナーが行う）
 
-infra 側の PR（ドラフト）: https://github.com/o-ga09/infra/pull/25。
-
-マニフェストのサンプルは `deploy/k8s/`。infra（`github.com/o-ga09/infra`）は `main` に入ると ArgoCD が本番へ自動反映するため、**PR を作ってオーナーがレビュー・マージする**。このリポジトリから infra へ直接 push しない。
+**マニフェストの実体は infra リポジトリだけにある**（このリポジトリには置かない。二重管理しない）。正は infra の PR [#25](https://github.com/o-ga09/infra/pull/25)（ドラフト）の `apps/mh-api-admin.yaml`（Application）と `manifests/mh-api-admin/`（`namespace.yaml`、`migration-job.yaml`。PreSync、container 名 `migration`、`./migrate -command up`、`DATABASE_URL` は SealedSecret、リソース制限は MH-API と同じ）。infra（`github.com/o-ga09/infra`）は `main` に入ると ArgoCD が本番へ自動反映するため、**PR を作ってオーナーがレビュー・マージする**。このリポジトリから infra へ直接 push しない。
 
 1. アプリのイメージをビルドして push する（`make docker-build` 相当: `docker build --platform linux/amd64 -t <registry>/mh-api-admin-migration:<sha> --target deploy-migration .`）。レジストリは MH-API と同じ Artifact Registry（`asia-northeast1-docker.pkg.dev/mh-api-389212/mh-api/`）を想定
 2. 管理画面専用スキーマ・DDL ユーザー（スキーマの作成・変更ができる）を、MySQL 側で用意する
@@ -54,7 +52,7 @@ infra 側の PR（ドラフト）: https://github.com/o-ga09/infra/pull/25。
    ```
 
    `gar-secret`（Artifact Registry の pull secret）も、同じ namespace に必要
-4. infra に `apps/mh-api-admin.yaml`（Application）と `manifests/mh-api-admin/`（`namespace.yaml`、`migration-job.yaml`、`sealed-secret.yaml`、`gar-secret`）を追加する
+4. infra の PR #25 に `sealed-secret.yaml` と `gar-secret` を足し、image を実在する sha に更新して、ドラフトを解除してマージする（`apps/mh-api-admin.yaml` と `manifests/mh-api-admin/` は PR #25 にある）
 5. `kubectl apply -f apps/mh-api-admin.yaml` で ArgoCD に登録する（オーナー）
 
 ### アプリ CI が image を更新する契約

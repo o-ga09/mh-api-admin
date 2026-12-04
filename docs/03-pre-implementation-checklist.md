@@ -52,5 +52,5 @@
 - [ ] 管理画面専用スキーマ・DDL ユーザーの用意（MySQL 側）
 - [ ] マイグレーション用イメージのビルド・push（`Dockerfile` の `deploy-migration`）と、アプリ CI での image 更新（container 名 `migration`）
 - [ ] `DATABASE_URL`・`gar-secret` の SealedSecret（namespace `mh-api-admin`）
-- [ ] infra への `apps/mh-api-admin.yaml` と `manifests/mh-api-admin/` の追加（PR でレビュー・マージ）
+- [ ] infra の PR [#25](https://github.com/o-ga09/infra/pull/25)（`apps/mh-api-admin.yaml`、`manifests/mh-api-admin/`）に、SealedSecret と実在する image を足して、レビュー・マージ
 - [ ] Read / Write ユーザーの GRANT（`migrations/grants.sql.tmpl`）
