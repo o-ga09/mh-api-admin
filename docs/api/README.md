@@ -31,7 +31,8 @@ internal/model      データ種別の定義（15 テーブル）・検証・管
 internal/repository GORM でのテーブル操作（接続は呼び出し側が渡す）
 internal/service    検証 + トランザクション + 監査ログ（Echo に依存しない）
 internal/audit      監査ログの記録
-internal/staging    ステージングの承認・却下
+internal/staging    ステージングの登録・承認・却下
+internal/media      素材の R2 署名付き URL（aws-sdk-go-v2 の S3 presign）とメタデータ
 migrations          管理画面専用スキーマの DDL と、MySQL ユーザーの権限付与の雛形
 ```
 
@@ -52,7 +53,7 @@ migrations          管理画面専用スキーマの DDL と、MySQL ユーザ�
 
 ## 実行
 
-事前に MySQL 側で、管理画面専用スキーマの作成（`migrations/admin_001_init.sql`）と、Read / Write ユーザーの作成（`migrations/grants.sql`）が必要。どちらも `__ADMIN_DB__` などのプレースホルダを置き換えて、DDL 権限のあるユーザーで流す。API のユーザーには DDL 権限を与えない。
+事前に MySQL 側で、管理画面専用スキーマの作成（`migrations/admin_001_init.sql` の後に `migrations/admin_002_media.sql`）と、Read / Write ユーザーの作成（`migrations/grants.sql`）が必要。どちらも `__ADMIN_DB__` などのプレースホルダを置き換えて、DDL 権限のあるユーザーで流す。API のユーザーには DDL 権限を与えない。
 
 
 Go 1.26 以上が PATH に必要（`next dev` / `next build` で使う。`next start` は不要）。Turbopack（既定）が必須。

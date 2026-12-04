@@ -12,6 +12,8 @@ var (
 	ErrNotFound = errors.New("not found")
 	// ErrConflict は現在の状態では実行できない操作（承認済みのステージングを再承認するなど）。
 	ErrConflict = errors.New("conflict")
+	// ErrUnavailable は設定が無いなどで、機能が使えない（R2 が未設定のときの素材 API）。
+	ErrUnavailable = errors.New("service unavailable")
 	// ErrNoActor は操作者が文脈にない。認証ミドルウェアを通っていない呼び出し。
 	ErrNoActor = errors.New("actor is required")
 )

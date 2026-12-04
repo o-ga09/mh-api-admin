@@ -108,6 +108,8 @@ func ErrorHandler(log *slog.Logger) echo.HTTPErrorHandler {
 			status, code, msg = http.StatusNotFound, "not_found", "not found"
 		case errors.Is(err, service.ErrConflict):
 			status, code, msg = http.StatusConflict, "conflict", err.Error()
+		case errors.Is(err, service.ErrUnavailable):
+			status, code, msg = http.StatusServiceUnavailable, "unavailable", "feature is not configured"
 		case errors.As(err, &se):
 			status, code, msg = se.Status, se.Code, se.Message
 		case echo.StatusCode(err) != 0: // Echo の束縛エラー（不正な JSON・型の不一致など）、本文サイズ超過

@@ -3,6 +3,7 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
@@ -41,6 +42,54 @@ func TestLoadErrors(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			m := valid()
 			mut(m)
+			if _, err := Load(env(m)); err == nil {
+				t.Fatal("expected error")
+			}
+		})
+	}
+}
+
+func TestLoadR2(t *testing.T) {
+	cfg, err := Load(env(valid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.R2.Enabled() {
+		t.Error("R2 must be disabled when no R2_* is set")
+	}
+	if cfg.R2.UploadExpiry != 10*time.Minute || cfg.R2.ViewExpiry != 5*time.Minute || cfg.R2.Bucket != "mh-api-admin-media" {
+		t.Errorf("defaults: %+v", cfg.R2)
+	}
+
+	m := valid()
+	m["R2_ACCOUNT_ID"], m["R2_ACCESS_KEY_ID"], m["R2_SECRET_ACCESS_KEY"] = "acct", "key", "secret"
+	m["R2_BUCKET"], m["R2_UPLOAD_URL_TTL"], m["R2_VIEW_URL_TTL"] = "other", "30m", "1m"
+	m["R2_MAX_IMAGE_BYTES"] = "1024"
+	cfg, err = Load(env(m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := cfg.R2
+	if !r.Enabled() || r.Endpoint() != "https://acct.r2.cloudflarestorage.com" || r.Bucket != "other" ||
+		r.UploadExpiry != 30*time.Minute || r.ViewExpiry != time.Minute || r.MaxImageBytes != 1024 || r.MaxVideoBytes != 1<<30 {
+		t.Errorf("configured: %+v", r)
+	}
+}
+
+func TestLoadR2Errors(t *testing.T) {
+	cases := map[string]map[string]string{
+		"partial credentials": {"R2_ACCOUNT_ID": "acct"},
+		"bad account id":      {"R2_ACCOUNT_ID": "a/b", "R2_ACCESS_KEY_ID": "k", "R2_SECRET_ACCESS_KEY": "s"},
+		"ttl too long":        {"R2_UPLOAD_URL_TTL": "169h"},
+		"bad ttl":             {"R2_VIEW_URL_TTL": "soon"},
+		"bad size":            {"R2_MAX_VIDEO_BYTES": "-1"},
+	}
+	for name, extra := range cases {
+		t.Run(name, func(t *testing.T) {
+			m := valid()
+			for k, v := range extra {
+				m[k] = v
+			}
 			if _, err := Load(env(m)); err == nil {
 				t.Fatal("expected error")
 			}
