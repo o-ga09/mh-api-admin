@@ -11,3 +11,4 @@ _site
 
 # Vercel ビルドで取得する Go
 .vercel-go/
+.vercel

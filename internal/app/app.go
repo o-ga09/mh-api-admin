@@ -1,6 +1,6 @@
 // Package app は設定から依存を組み立てる。
 //
-// route.go（app/api/admin/**/route.go）が使う入口。Admin() が環境変数から遅延初期化した共有の Server を返す。
+// route.go（app/api/admin/[...path]/route.go）が使う入口。Admin() が環境変数から遅延初期化した共有の Server を返す。
 // next start / standalone では全 route.go が 1 つの Go プロセスにまとまり、Admin() の初期化はプロセスごとに 1 回。
 //
 // DB 接続は遅延して張られるので、起動時に DB が落ちていても生成は失敗しない。

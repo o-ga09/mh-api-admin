@@ -1,4 +1,4 @@
-// Package middleware は echo.MiddlewareFunc の共通スタック。全 route.go が同じものを使う。
+// Package middleware は echo.MiddlewareFunc の共通スタック。全エンドポイントが同じものを使う。
 package middleware
 
 import (
