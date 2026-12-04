@@ -2,7 +2,7 @@
 
 MH-API 管理画面（個人用）。設計は [docs/](docs/README.md) を参照。API 仕様（OpenAPI）は [公開ドキュメント](https://o-ga09.github.io/mh-api-admin/)（`main` へのマージ後に GitHub Pages で公開）。
 
-> 現状: Google ログイン + 許可リストの認証（Auth.js）と、管理 API への署名付きリクエストの共通ヘルパーまで。画面のデータはまだ固定のモックで、R2・Vertex AI・k8s には接続しない。
+> 現状: Google ログイン + 許可リストの認証（Auth.js）、管理 API（Go）への署名付きクライアント、データ・ステージング・監査ログ・ヘルス（DB のみ）・素材の署名付き URL の画面接続まで。API 死活・R2・Pod 状態のヘルス、抽出ジョブ（Vertex AI）は未接続で、画面に「未接続」と表示して固定のモック値を出す（Issue #16 ほか）。
 
 ## 開発
 
@@ -11,12 +11,38 @@ npm install
 npm run dev          # http://localhost:3000
 npm run lint
 npm run build
-npm test              # 署名・許可リスト・ルート保護の単体テスト（Go 側は go test ./internal/middleware）
+npm test              # 署名・許可リスト・ルート保護・API クライアント（fetch をモックしてエラー変換・ページングなど）・中継（セッション検証・署名・CSRF）・MSW ハンドラの単体テスト（Go 側は go test ./internal/middleware）
 node scripts/check-contrast.mjs        # ライト/ダークの文字コントラスト(WCAG AA 4.5:1)を検証
-node scripts/screenshots.mjs           # AUTH_SECRET と ALLOWED_SUBS=screenshot-owner を付けた dev サーバー(-p 3100)を起動した状態で docs/screenshots/ に出力
+node scripts/screenshots.mjs           # AUTH_SECRET、ALLOWED_SUBS=screenshot-owner、NEXT_PUBLIC_API_MOCKING=enabled を付けた dev サーバー(-p 3100)を起動した状態で docs/screenshots/ に出力
+node scripts/e2e-api.mjs               # テスト用 DB に繋いだ API 付きの dev サーバー(-p 3100)に対して、一覧・作成・更新・削除・承認・却下を画面操作で通す（下記）
 ```
 
-画面確認用に、各一覧・ダッシュボード・ヘルス等は `?state=loading|empty|error` で読み込み中・空・エラーの見た目を確認できる（モック専用。`lib/data/mock-state.ts` ごと実 API 差し替え時に削除）。
+### データの流れと、モック（MSW）
+
+- 画面（クライアント）は TanStack Query のフック（`lib/queries/*`）から、fetch の API クライアント（`lib/api/client.ts` の `AdminApiClient`）で **同一オリジンの `/api/proxy/**`** を呼ぶ。
+- `/api/proxy/**`（`app/api/proxy/[...path]/route.ts`、中身は `lib/api/proxy.ts`）は Next.js の Route Handler。**ログイン中の操作者（Auth.js のセッション + 許可リスト）を検証**し、HMAC 署名（`AUTH_SHARED_SECRET`）を付けて Go の管理 API `/api/admin/**`（`ADMIN_API_BASE_URL`）へ中継する。署名シークレットはブラウザに渡らない（ブラウザは署名を作れないので、Go の API を直接は呼ばない）。書き込み系は同一オリジンのリクエストだけ受ける。
+- モック: `NEXT_PUBLIC_API_MOCKING=enabled` で、ブラウザの Service Worker（**MSW**）が `/api/proxy/**` への呼び出しを `mocks/handlers.ts` のメモリ上のデータで返す。DB・API なしで UI を開発するための切り替えで、書き込みはそのタブのメモリにだけ反映される（再読み込みで元に戻る。画面上部に警告が出る）。**認証は本番と同じ Auth.js（Google ログイン + 許可リスト）のまま**で、バイパスはない。本番ビルド（`NODE_ENV=production`）では常に無効。自動操作が要るとき（スクリーンショット・E2E）は、テスト側が `AUTH_SECRET` で署名したセッション Cookie を付ける（`scripts/screenshots.mjs` / `scripts/e2e-api.mjs`。アプリ本体にはテスト用の入口がない）。
+- `mocks/handlers.ts` は `msw/node` でも使える（`mocks/handlers.test.ts` が API クライアントとの往復を検証する）。
+
+### 接続の範囲
+
+| 画面 | 接続 |
+|---|---|
+| データ管理（一覧・検索・フィルタ・ページング・取得・作成・更新・削除） | API |
+| 承認待ち（一覧・承認 = 本番へ反映・却下）、監査ログ | API |
+| ヘルス | データベースの死活だけ API。API 死活・R2・実行基盤（Pod / Deployment）・履歴は**未接続**（モック値。Issue #16） |
+| 素材アップロード | R2 の署名付き URL の発行とアップロード、候補の手動登録（ステージング作成）は API。「抽出を開始」（Vertex AI）と抽出ジョブ一覧は**未接続** |
+| 抽出結果レビュー | 候補と素材のプレビュー（署名付き URL）は API。ジョブの情報は**未接続**。候補の修正の保存は API 未対応（読み取り専用） |
+
+### 画面の状態の確認
+
+- 読み込み中: 各画面のスケルトン（`components/ui/LoadingState`。TanStack Query の `isPending`）。画面遷移の間は `app/(admin)/loading.tsx`。空・絞り込み 0 件: 各一覧の空表示。
+- エラー: API の統一エラー形式（`docs/api/openapi.yaml` の Error）を `lib/api/errors.ts` でユーザー向けの文言にして、ページ内に表示する（再読み込みボタン付き。401 / 403 / 404 / 409 / 422 / 5xx / 接続失敗 / API 未設定 / 応答がスキーマに合わない）。422 は項目別にフォームへ出す。
+- 実際の見た目の確認: `node scripts/api-fault-proxy.mjs`（API の応答を 401・403・500 などに差し替えるプロキシ）を挟み、`ADMIN_API_BASE_URL=http://127.0.0.1:3200` にして、`echo 401 > /tmp/admin-api-fault` のように切り替える。API 未設定は `ADMIN_API_BASE_URL` を空にする。
+
+### API を使った結合確認
+
+テスト用の MySQL（本番ではない。`docs/api/README.md` の「実行」と同じ手順でスキーマとユーザーを作る）に繋いだ API 付きの dev サーバーを、`AUTH_SECRET` と `ALLOWED_SUBS=e2e-owner`、`AUTH_SHARED_SECRET`、`ADMIN_API_BASE_URL=http://127.0.0.1:3100` を付けて `npm run dev -- -p 3100` で起動し、`node scripts/e2e-api.mjs` を実行する。
 
 ## マイグレーション
 
@@ -33,8 +59,13 @@ node scripts/screenshots.mjs           # AUTH_SECRET と ALLOWED_SUBS=screenshot
 | `components/ui` | 共通コンポーネント（Button / Badge / Status / Card / Form / Table / Tabs / Dialog / FileDropzone など） |
 | `components/layout` | アプリシェル、サイドメニュー、配色・テーマ切替 |
 | `auth.ts`, `proxy.ts`, `lib/auth` | Auth.js（Google ログイン + 許可リスト）、全画面の保護（Next.js 16 の proxy）、操作者の取得 `requireOperator()` |
-| `lib/api` | 管理 API への HMAC 署名付き fetch `signedFetch()`（Go の `internal/middleware` と同じ署名。テストベクトルは `testdata/`） |
-| `lib/data` | **データ取得の唯一の入口**。いまはモック。Go + GORM の API に差し替えるときはここだけを変える |
+| `lib/api` | 管理 API の型付きクライアント `client.ts`（`AdminApiClient`。fetch。応答は `schemas.ts` の zod で検証し、形が違えば `ApiResponseError`）、ブラウザ向けの中継 `proxy.ts`（セッション検証 + HMAC 署名付き fetch `signed-request.ts`。Go の `internal/middleware` と同じ署名で、テストベクトルは `testdata/`）、エラーのユーザー向け変換 `errors.ts` |
+| `lib/queries` | TanStack Query のフック（`useRecords` / `useRecord` / `useStagingList` / `useDecideStaging` など）。書き込み後は関連するクエリを無効化して取り直す |
+| `lib/domain` | 画面の型 `types.ts` と項目定義 `schema.ts`（Go の `internal/model/definitions.go` と `schema.test.ts` で突き合わせる）、フォームの検証 `form.ts` |
+| `lib/placeholder` | 管理 API がまだ無い項目（抽出ジョブ、API 死活・R2・Pod 等のヘルス）の仮表示。画面に「未接続」と出す |
+| `mocks` | MSW のハンドラ（`handlers.ts`）と初期データ（`db.ts`）。`browser.ts` はブラウザの Service Worker（`public/mockServiceWorker.js`）用 |
+| `components/views` | データを取得する画面本体（クライアントコンポーネント）。`app/(admin)/**/page.tsx` は params / searchParams を読んで渡すだけ |
+| `app/api/proxy` | ブラウザ → 管理 API の中継（上記） |
 
 ## 配色
 

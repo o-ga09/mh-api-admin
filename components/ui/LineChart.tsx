@@ -1,4 +1,4 @@
-import type { HealthSample } from "@/lib/data";
+import type { HealthSample } from "@/lib/domain/types";
 
 /** 応答時間の折れ線。色はトークン変数。値は aria-label と下の表で読めるようにする */
 export function LineChart({ samples, height = 140, label }: { samples: HealthSample[]; height?: number; label: string }) {

@@ -7,19 +7,21 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/Status";
 import { EmptyState } from "@/components/ui/States";
 import { DataTable } from "@/components/ui/Table";
-import { applyMockState, getTableDef, listJobs } from "@/lib/data";
+import { UnconnectedBadge, UnconnectedNotice } from "@/components/ui/Unconnected";
+import { getTableDef } from "@/lib/domain/schema";
+import { listJobs } from "@/lib/placeholder/jobs";
 import { formatDateTime } from "@/lib/format";
 import { JOB_STATUS } from "@/lib/status";
 import { Cluster, Stack, Text } from "@/components/ui/Layout";
 
 export const metadata = { title: "抽出ジョブ" };
 
-export default async function JobsPage({ searchParams }: { searchParams: Promise<{ state?: string }> }) {
-  const mock = await applyMockState((await searchParams).state);
-  const jobs = mock === "empty" ? [] : await listJobs();
+export default function JobsPage() {
+  const jobs = listJobs(); // 抽出ジョブは未接続（仮表示）
   return (
     <Stack gap="lg">
-      <PageHeader eyebrow="EXTRACT" emoji="🧪" title="抽出ジョブ" description="uploaded → extracting → extracted（レビュー待ち）→ approved → registered。失敗したジョブは理由を確認して再実行できます。" actions={<ButtonLink variant="brand" href="/extract/upload">素材をアップロード</ButtonLink>} />
+      <PageHeader eyebrow="EXTRACT" emoji="🧪" title="抽出ジョブ" description="uploaded → extracting → extracted（レビュー待ち）→ approved → registered。失敗したジョブは理由を確認して再実行できます。" actions={<><UnconnectedBadge /><ButtonLink variant="brand" href="/extract/upload">素材をアップロード</ButtonLink></>} />
+      <UnconnectedNotice title="抽出ジョブは未接続です">抽出ジョブ（Vertex AI での抽出）の API がまだ無いため、一覧は固定のモック値です。候補（承認待ち）と素材の URL は実データに接続しています。</UnconnectedNotice>
       <Card flush>
         {jobs.length === 0 ? (
           <EmptyState emoji="📷" title="抽出ジョブはまだありません" actions={<ButtonLink variant="brand" size="sm" href="/extract/upload">素材をアップロード</ButtonLink>}>

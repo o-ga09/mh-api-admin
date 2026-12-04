@@ -13,3 +13,4 @@
 .actions { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-4); }
 .msgs { margin: 0 0 var(--space-3); padding-left: 1.1rem; font-size: var(--text-4xs); }
 .saved { margin-top: var(--space-3); }
+.previewMedia { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: var(--radius-xl); }

@@ -2,59 +2,67 @@
 
 import { Pencil, Save, Trash2 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/Button";
-import { ConfirmDialog, Dialog } from "@/components/ui/Dialog";
+import { ConfirmDialog } from "@/components/ui/Dialog";
 import { Field, Input, Select, Textarea } from "@/components/ui/Form";
 import { Notice } from "@/components/ui/States";
-import type { FieldDef, FieldValue } from "@/lib/data/types";
+import { userErrorText, type UserError } from "@/lib/api/errors";
+import { useCreateRecord, useDeleteRecord, useUpdateRecord } from "@/lib/queries/data";
+import { userError } from "@/lib/queries/error";
+import type { FieldDef, FieldValue, TableKey } from "@/lib/domain/types";
+import { toPayload, toText, validate } from "@/lib/domain/form";
 import styles from "./RecordForm.module.css";
 
 interface Props {
   tableKey: string;
-  tableLabel: string;
   fields: readonly FieldDef[];
   initial: Record<string, FieldValue>;
   mode: "create" | "edit";
-  /** 物理削除の確認で入力させる値（業務 ID） */
+  /** 編集する行の id（edit のとき） */
+  recordId?: number;
+  /** 削除の確認文に出す値（業務 ID） */
   confirmKey: string;
   deleted: boolean;
 }
 
-const toText = (v: FieldValue | undefined) => (v === null || v === undefined ? "" : String(v));
+type Banner = { tone: "success" | "info" | "danger"; text: string };
 
-function validate(fields: readonly FieldDef[], values: Record<string, string>) {
-  const errors: Record<string, string> = {};
-  for (const f of fields) {
-    const v = values[f.key] ?? "";
-    if (f.required && v.trim() === "") errors[f.key] = `${f.label}は必須です`;
-    else if (f.maxLength && v.length > f.maxLength) errors[f.key] = `${f.maxLength} 文字以内で入力してください（現在 ${v.length} 文字）`;
-    else if (f.type === "number" && v !== "" && Number.isNaN(Number(v))) errors[f.key] = "数値で入力してください";
-  }
-  return errors;
-}
-
-export function RecordForm({ tableKey, tableLabel, fields, initial, mode, confirmKey, deleted }: Props) {
+export function RecordForm({ tableKey, fields, initial, mode, recordId, confirmKey, deleted }: Props) {
+  const router = useRouter();
+  const create = useCreateRecord(tableKey as TableKey);
+  const update = useUpdateRecord(tableKey as TableKey, recordId ?? 0);
+  const remove = useDeleteRecord(tableKey as TableKey, recordId ?? 0);
+  const [baseline, setBaseline] = useState(initial);
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((f) => [f.key, toText(initial[f.key])])));
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [dialog, setDialog] = useState<null | "diff" | "delete" | "purge">(null);
-  const [result, setResult] = useState<null | { tone: "success" | "info"; text: string }>(null);
-  const [purgeText, setPurgeText] = useState("");
+  const [dialog, setDialog] = useState<null | "diff" | "delete">(null);
+  const [result, setResult] = useState<null | Banner>(null);
+  const busy = create.isPending || update.isPending || remove.isPending;
 
   const changes = fields
-    .map((f) => ({ f, before: toText(initial[f.key]), after: values[f.key] ?? "" }))
+    .map((f) => ({ f, before: toText(baseline[f.key]), after: values[f.key] ?? "" }))
     .filter((c) => (mode === "create" ? c.after !== "" : c.before !== c.after));
+
+  const reset = () => {
+    setValues(Object.fromEntries(fields.map((f) => [f.key, toText(baseline[f.key])])));
+    setErrors({});
+    setResult(null);
+  };
+
+  function focusFirst(next: Record<string, string>) {
+    const firstKey = fields.find((f) => next[f.key])?.key;
+    if (firstKey) document.getElementById(`f-${firstKey}`)?.focus();
+    return Boolean(firstKey);
+  }
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
     setResult(null);
     const next = validate(fields, values);
     setErrors(next);
-    const firstKey = fields.find((f) => next[f.key])?.key;
-    if (firstKey) {
-      document.getElementById(`f-${firstKey}`)?.focus();
-      return;
-    }
+    if (focusFirst(next)) return;
     if (mode === "edit" && changes.length === 0) {
       setResult({ tone: "info", text: "変更はありません。" });
       return;
@@ -62,11 +70,43 @@ export function RecordForm({ tableKey, tableLabel, fields, initial, mode, confir
     setDialog("diff");
   }
 
-  const mockDone = (text: string) => {
+  /** API のエラーを、項目別メッセージと通知帯に出す（422 は項目ごと、それ以外は通知帯のみ） */
+  function showError(error: UserError) {
     setDialog(null);
-    setPurgeText("");
-    setResult({ tone: "success", text: `${text}（モック: 実際には書き込んでいません）` });
-  };
+    const known = Object.fromEntries(Object.entries(error.fields ?? {}).filter(([k]) => fields.some((f) => f.key === k)));
+    setErrors(known);
+    setResult({ tone: "danger", text: userErrorText(error) });
+    focusFirst(known);
+  }
+
+  async function save() {
+    if (busy) return;
+    const payload = toPayload(fields, values, mode === "create" ? {} : baseline, mode);
+    try {
+      if (mode === "create") {
+        const created = await create.mutateAsync(payload);
+        router.push(`/data/${tableKey}/${created.id}`);
+        return;
+      }
+      await update.mutateAsync(payload);
+      setDialog(null);
+      setErrors({});
+      setBaseline({ ...baseline, ...payload });
+      setResult({ tone: "success", text: "変更を保存しました" });
+    } catch (e) {
+      showError(userError(e));
+    }
+  }
+
+  async function removeRecord() {
+    if (busy) return;
+    try {
+      await remove.mutateAsync();
+      router.push(`/data/${tableKey}`);
+    } catch (e) {
+      showError(userError(e));
+    }
+  }
 
   return (
     <form className={styles.form} onSubmit={onSubmit} noValidate>
@@ -77,6 +117,9 @@ export function RecordForm({ tableKey, tableLabel, fields, initial, mode, confir
         {fields.map((f) => {
           const id = `f-${f.key}`;
           const common = { id, name: f.key, value: values[f.key] ?? "", invalid: Boolean(errors[f.key]), disabled: deleted, onChange: (e: { target: { value: string } }) => setValues((v) => ({ ...v, [f.key]: e.target.value })), "aria-describedby": errors[f.key] ? `${id}-error` : undefined };
+          // 選択肢にない既存の値（本番データは自由な文字列）は、消えないよう選択肢に足す
+          const current = values[f.key] ?? "";
+          const options = f.options && current && !f.options.includes(current) ? [...f.options, current] : f.options;
           return (
             <div key={f.key} className={f.type === "textarea" ? styles.full : undefined}>
               <Field label={f.label} htmlFor={id} required={f.required} help={f.help} error={errors[f.key]}>
@@ -85,7 +128,7 @@ export function RecordForm({ tableKey, tableLabel, fields, initial, mode, confir
                 ) : f.type === "select" ? (
                   <Select {...common}>
                     <option value="">未設定</option>
-                    {f.options?.map((o) => (
+                    {options?.map((o) => (
                       <option key={o} value={o}>{o}</option>
                     ))}
                   </Select>
@@ -99,26 +142,24 @@ export function RecordForm({ tableKey, tableLabel, fields, initial, mode, confir
       </div>
 
       <div className={styles.actions}>
-        <Button type="submit" variant="brand" leadingIcon={mode === "create" ? <Save size={16} /> : <Pencil size={16} />} disabled={deleted}>
+        <Button type="submit" variant="brand" leadingIcon={mode === "create" ? <Save size={16} /> : <Pencil size={16} />} disabled={deleted || busy}>
           {mode === "create" ? "内容を確認して作成" : "差分を確認して保存"}
         </Button>
-        <Button variant="secondary" onClick={() => { setValues(Object.fromEntries(fields.map((f) => [f.key, toText(initial[f.key])]))); setErrors({}); setResult(null); }}>
+        <Button variant="secondary" onClick={reset} disabled={busy}>
           元に戻す
         </Button>
         <Link href={`/data/${tableKey}`} className={styles.meta}>一覧へ戻る</Link>
         <span className={styles.spacer} />
         {mode === "edit" && !deleted ? (
-          <Button variant="danger" leadingIcon={<Trash2 size={16} />} onClick={() => setDialog("delete")}>削除</Button>
-        ) : null}
-        {mode === "edit" && deleted ? (
-          <Button variant="danger" onClick={() => setDialog("purge")}>物理削除…</Button>
+          <Button variant="danger" leadingIcon={<Trash2 size={16} />} disabled={busy} onClick={() => setDialog("delete")}>削除</Button>
         ) : null}
       </div>
 
       <ConfirmDialog
         open={dialog === "diff"}
+        busy={busy}
         onCancel={() => setDialog(null)}
-        onConfirm={() => mockDone(mode === "create" ? `${tableLabel}を作成しました` : "変更を保存しました")}
+        onConfirm={save}
         title={mode === "create" ? "この内容で作成します" : "次の変更を保存します"}
         description="本番データを書き換えます。内容を確認してください。"
         confirmLabel={mode === "create" ? "作成する" : "保存する"}
@@ -139,25 +180,7 @@ export function RecordForm({ tableKey, tableLabel, fields, initial, mode, confir
         </table>
       </ConfirmDialog>
 
-      <ConfirmDialog open={dialog === "delete"} onCancel={() => setDialog(null)} onConfirm={() => mockDone("論理削除しました")} tone="danger" title="このデータを削除しますか？" description={`「${confirmKey}」に削除日時（deleted_at）を設定します。行は残り、MH-API の参照 API には出なくなります。`} confirmLabel="論理削除する" />
-
-      <Dialog
-        open={dialog === "purge"}
-        onClose={() => { setDialog(null); setPurgeText(""); }}
-        tone="danger"
-        title="物理削除（元に戻せません）"
-        description={`行そのものを削除します。続けるには「${confirmKey}」と入力してください。`}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => { setDialog(null); setPurgeText(""); }}>キャンセル</Button>
-            <Button variant="danger" disabled={purgeText !== confirmKey} onClick={() => mockDone("物理削除しました")}>完全に削除する</Button>
-          </>
-        }
-      >
-        <Field label="確認のため入力" htmlFor="purge-confirm">
-          <Input id="purge-confirm" value={purgeText} onChange={(e) => setPurgeText(e.target.value)} autoComplete="off" />
-        </Field>
-      </Dialog>
+      <ConfirmDialog open={dialog === "delete"} busy={busy} onCancel={() => setDialog(null)} onConfirm={removeRecord} tone="danger" title="このデータを削除しますか？" description={`「${confirmKey}」に削除日時（deleted_at）を設定します。行は残り、MH-API の参照 API には出なくなります。`} confirmLabel="論理削除する" />
     </form>
   );
 }
