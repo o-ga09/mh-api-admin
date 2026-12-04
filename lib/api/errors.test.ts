@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { attempt } from "./attempt.ts";
 import { ApiConfigError, ApiError, ApiNetworkError, ApiResponseError, toUserError, userErrorText } from "./errors.ts";
 
 const api = (status: number, extra: Partial<ConstructorParameters<typeof ApiError>[0]> = {}) => new ApiError({ status, code: "x", message: "english server message", ...extra });
@@ -31,7 +30,7 @@ test("each failure maps to a Japanese user message (server's English text is not
 test("config errors say which variable to set and mention the mock switch", () => {
   const u = toUserError(new ApiConfigError("AUTH_SHARED_SECRET が未設定です"));
   assert.ok(u?.detail?.includes("AUTH_SHARED_SECRET"));
-  assert.ok(u?.detail?.includes("ADMIN_DATA_SOURCE=mock"));
+  assert.ok(u?.detail?.includes("NEXT_PUBLIC_API_MOCKING=enabled"));
 });
 
 test("422 field messages and the request id are carried to the user", () => {
@@ -46,12 +45,13 @@ test("422 field messages and the request id are carried to the user", () => {
 test("errors unrelated to the API are not converted (redirect() / notFound() / bugs must propagate)", async () => {
   assert.equal(toUserError(new Error("boom")), null);
   assert.equal(toUserError("NEXT_REDIRECT"), null);
-  await assert.rejects(attempt(async () => { throw new Error("NEXT_REDIRECT"); }), /NEXT_REDIRECT/);
 });
 
-test("attempt returns a value or a serializable UserError", async () => {
-  assert.deepEqual(await attempt(async () => 1), { ok: true, data: 1 });
-  const r = await attempt(async () => { throw api(403); });
-  assert.equal(r.ok, false);
-  assert.deepEqual(JSON.parse(JSON.stringify(r)), { ok: false, error: { title: "このアカウントには権限がありません", detail: "許可リスト（ALLOWED_EMAILS / ALLOWED_SUBS）にないアカウントです。", status: 403 } });
+test("failures returned by the Next.js proxy get their own messages", () => {
+  const proxied = (code: string, status: number) => toUserError(new ApiError({ status, code, message: "english" }));
+  assert.match(proxied("session_expired", 401)!.title, /ログインの有効期限/);
+  assert.match(proxied("not_configured", 500)!.title, /設定されていません/);
+  assert.match(proxied("upstream_unreachable", 502)!.title, /接続できません/);
+  // Go の API 自身の 401 は、署名の問題として扱う
+  assert.match(toUserError(api(401))!.title, /認証に失敗/);
 });

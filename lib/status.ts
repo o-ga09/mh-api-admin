@@ -1,5 +1,5 @@
 import type { StatusKind } from "@/components/ui/Status";
-import type { HealthStatus, JobStatus, StagingStatus, ValidationLevel } from "@/lib/data";
+import type { HealthStatus, JobStatus, StagingStatus, ValidationLevel } from "@/lib/domain/types";
 
 export const healthKind = (s: HealthStatus): StatusKind => (s === "ok" ? "ok" : s === "error" ? "error" : "unknown");
 

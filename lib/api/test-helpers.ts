@@ -1,6 +1,5 @@
 // テスト用: fetch のモックと、署名付き呼び出しの共通設定（本番コードからは使わない）
-import { createAdminApi } from "./client.ts";
-import { signedRequest } from "./signed-request.ts";
+import { AdminApiClient } from "./client.ts";
 
 export const ENV = { AUTH_SHARED_SECRET: "test-secret-0123456789-0123456789-ab", ADMIN_API_BASE_URL: "http://api.test/", ADMIN_API_TIMEOUT_MS: "5000" };
 export const OPERATOR = { sub: "sub-owner", email: "owner@example.com" };
@@ -23,5 +22,5 @@ export function mockFetch(handler: (call: Call) => Response | Promise<Response>)
   return { calls, restore: () => { globalThis.fetch = original; } };
 }
 
-/** 本番と同じ署名経路（signedRequest）に fetch のモックを差した管理 API クライアント */
-export const testApi = () => createAdminApi((path, init) => signedRequest(OPERATOR, path, init, ENV, NOW));
+/** fetch のモック（mockFetch）に繋がる、絶対 URL のベースのクライアント */
+export const testApi = () => new AdminApiClient({ baseUrl: "http://app.test/api/proxy" });

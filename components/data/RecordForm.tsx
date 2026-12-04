@@ -4,19 +4,19 @@ import { Pencil, Save, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { createRecordAction, deleteRecordAction, updateRecordAction } from "@/app/(admin)/data/actions";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/Dialog";
 import { Field, Input, Select, Textarea } from "@/components/ui/Form";
 import { Notice } from "@/components/ui/States";
 import { userErrorText, type UserError } from "@/lib/api/errors";
-import type { FieldDef, FieldValue } from "@/lib/data/types";
-import { toPayload, toText, validate } from "@/lib/data/form";
+import { useCreateRecord, useDeleteRecord, useUpdateRecord } from "@/lib/queries/data";
+import { userError } from "@/lib/queries/error";
+import type { FieldDef, FieldValue, TableKey } from "@/lib/domain/types";
+import { toPayload, toText, validate } from "@/lib/domain/form";
 import styles from "./RecordForm.module.css";
 
 interface Props {
   tableKey: string;
-  tableLabel: string;
   fields: readonly FieldDef[];
   initial: Record<string, FieldValue>;
   mode: "create" | "edit";
@@ -29,16 +29,17 @@ interface Props {
 
 type Banner = { tone: "success" | "info" | "danger"; text: string };
 
-const MOCK_NOTE = "（モック: 実際には書き込んでいません）";
-
-export function RecordForm({ tableKey, tableLabel, fields, initial, mode, recordId, confirmKey, deleted }: Props) {
+export function RecordForm({ tableKey, fields, initial, mode, recordId, confirmKey, deleted }: Props) {
   const router = useRouter();
+  const create = useCreateRecord(tableKey as TableKey);
+  const update = useUpdateRecord(tableKey as TableKey, recordId ?? 0);
+  const remove = useDeleteRecord(tableKey as TableKey, recordId ?? 0);
   const [baseline, setBaseline] = useState(initial);
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((f) => [f.key, toText(initial[f.key])])));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [dialog, setDialog] = useState<null | "diff" | "delete">(null);
   const [result, setResult] = useState<null | Banner>(null);
-  const [busy, setBusy] = useState(false);
+  const busy = create.isPending || update.isPending || remove.isPending;
 
   const changes = fields
     .map((f) => ({ f, before: toText(baseline[f.key]), after: values[f.key] ?? "" }))
@@ -80,35 +81,30 @@ export function RecordForm({ tableKey, tableLabel, fields, initial, mode, record
 
   async function save() {
     if (busy) return;
-    setBusy(true);
+    const payload = toPayload(fields, values, mode === "create" ? {} : baseline, mode);
     try {
-      const payload = toPayload(fields, values, mode === "create" ? {} : baseline, mode);
-      const r = mode === "create" ? await createRecordAction(tableKey, payload) : await updateRecordAction(tableKey, recordId ?? 0, payload);
-      if (!r.ok) return showError(r.error);
-      setDialog(null);
-      setErrors({});
-      if (mode === "create" && !r.mock) {
-        router.push(`/data/${tableKey}/${"id" in r ? r.id : ""}`);
+      if (mode === "create") {
+        const created = await create.mutateAsync(payload);
+        router.push(`/data/${tableKey}/${created.id}`);
         return;
       }
-      if (mode === "edit") setBaseline({ ...baseline, ...payload });
-      setResult({ tone: "success", text: `${mode === "create" ? `${tableLabel}を作成しました` : "変更を保存しました"}${r.mock ? MOCK_NOTE : ""}` });
-    } finally {
-      setBusy(false);
+      await update.mutateAsync(payload);
+      setDialog(null);
+      setErrors({});
+      setBaseline({ ...baseline, ...payload });
+      setResult({ tone: "success", text: "変更を保存しました" });
+    } catch (e) {
+      showError(userError(e));
     }
   }
 
-  async function remove() {
+  async function removeRecord() {
     if (busy) return;
-    setBusy(true);
     try {
-      const r = await deleteRecordAction(tableKey, recordId ?? 0);
-      if (!r.ok) return showError(r.error);
-      setDialog(null);
-      if (r.mock) setResult({ tone: "success", text: `論理削除しました${MOCK_NOTE}` });
-      else router.push(`/data/${tableKey}`);
-    } finally {
-      setBusy(false);
+      await remove.mutateAsync();
+      router.push(`/data/${tableKey}`);
+    } catch (e) {
+      showError(userError(e));
     }
   }
 
@@ -184,7 +180,7 @@ export function RecordForm({ tableKey, tableLabel, fields, initial, mode, record
         </table>
       </ConfirmDialog>
 
-      <ConfirmDialog open={dialog === "delete"} busy={busy} onCancel={() => setDialog(null)} onConfirm={remove} tone="danger" title="このデータを削除しますか？" description={`「${confirmKey}」に削除日時（deleted_at）を設定します。行は残り、MH-API の参照 API には出なくなります。`} confirmLabel="論理削除する" />
+      <ConfirmDialog open={dialog === "delete"} busy={busy} onCancel={() => setDialog(null)} onConfirm={removeRecord} tone="danger" title="このデータを削除しますか？" description={`「${confirmKey}」に削除日時（deleted_at）を設定します。行は残り、MH-API の参照 API には出なくなります。`} confirmLabel="論理削除する" />
     </form>
   );
 }

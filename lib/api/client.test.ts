@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ApiError, ApiResponseError } from "./errors.ts";
-import { sign } from "./sign.ts";
-import { ENV, NOW, OPERATOR, json, mockFetch, testApi } from "./test-helpers.ts";
+import { AdminApiClient } from "./client.ts";
+import { ApiError, ApiNetworkError, ApiResponseError } from "./errors.ts";
+import { json, mockFetch, testApi } from "./test-helpers.ts";
 
-const ts = Math.floor(NOW.getTime() / 1000);
 const rec = (id: number, values: Record<string, string | number | null> = { monster_id: `m${id}` }) => ({ id, values, createdAt: "2026-10-01T01:00:00Z", updatedAt: null, deletedAt: null });
 const err = (status: number, code: string, message: string, fields?: { field: string; message: string }[]) =>
   json({ error: { code, message, ...(fields ? { fields } : {}) } }, { status, headers: { "X-Request-Id": "req-1" } });
@@ -24,17 +23,15 @@ test("listData: sends paging, search and filters as signed query parameters", as
     assert.deepEqual({ total: page.total, page: page.page, pageSize: page.pageSize, n: page.items.length }, { total: 42, page: 3, pageSize: 20, n: 2 });
     const c = m.calls[0];
     const url = new URL(c.url);
-    assert.equal(url.pathname, "/api/admin/data/monster");
+    assert.equal(url.pathname, "/api/proxy/data/monster");
     assert.deepEqual(Object.fromEntries(url.searchParams), { q: "リオ", includeDeleted: "true", "filter.element": "火", sort: "-name", page: "3", pageSize: "20" });
-    // 署名は「送ったパス+クエリ」から作られている
-    assert.equal(c.headers.get("X-Admin-Signature"), sign(ENV.AUTH_SHARED_SECRET, ts, OPERATOR, "GET", url.pathname + url.search));
   });
 });
 
 test("listData: empty / false parameters are not sent (API defaults apply)", async () => {
   await withFetch(() => json({ items: [], total: 0, page: 1, pageSize: 20 }), async (m) => {
     await testApi().listData("item", { q: "", includeDeleted: false });
-    assert.equal(m.calls[0].url, "http://api.test/api/admin/data/item");
+    assert.equal(m.calls[0].url, "http://app.test/api/proxy/data/item");
   });
 });
 
@@ -46,10 +43,10 @@ test("getData / createData / updateData / deleteData use the documented method, 
     assert.equal((await api.updateData("monster", 7, { name: null })).id, 7);
     await api.deleteData("monster", 7);
     const [get, post, put, del] = m.calls;
-    assert.equal(get.url, "http://api.test/api/admin/data/monster/7?includeDeleted=true");
-    assert.deepEqual([post.method, post.url, post.body, post.headers.get("Content-Type")], ["POST", "http://api.test/api/admin/data/monster", JSON.stringify({ values: { monster_id: "m7", name: "x" } }), "application/json"]);
-    assert.deepEqual([put.method, put.url, put.body], ["PUT", "http://api.test/api/admin/data/monster/7", JSON.stringify({ values: { name: null } })]);
-    assert.deepEqual([del.method, del.url, del.body], ["DELETE", "http://api.test/api/admin/data/monster/7", undefined]);
+    assert.equal(get.url, "http://app.test/api/proxy/data/monster/7?includeDeleted=true");
+    assert.deepEqual([post.method, post.url, post.body, post.headers.get("Content-Type")], ["POST", "http://app.test/api/proxy/data/monster", JSON.stringify({ values: { monster_id: "m7", name: "x" } }), "application/json"]);
+    assert.deepEqual([put.method, put.url, put.body], ["PUT", "http://app.test/api/proxy/data/monster/7", JSON.stringify({ values: { name: null } })]);
+    assert.deepEqual([del.method, del.url, del.body], ["DELETE", "http://app.test/api/proxy/data/monster/7", undefined]);
   });
 });
 
@@ -72,7 +69,7 @@ test("staging: list filters, approve and reject (with / without reason)", async 
     assert.equal((await api.rejectStaging(5, "不鮮明")).status, "rejected");
     await api.rejectStaging(5);
     assert.equal(m.calls[1].method, "POST");
-    assert.equal(m.calls[1].url, "http://api.test/api/admin/staging/5/approve");
+    assert.equal(m.calls[1].url, "http://app.test/api/proxy/staging/5/approve");
     assert.equal(m.calls[2].body, JSON.stringify({ reason: "不鮮明" }));
     assert.equal(m.calls[3].body, "{}");
   });
@@ -150,4 +147,22 @@ test("unknown extra fields in responses are ignored", async () => {
   await withFetch(() => json({ ...rec(1), futureField: 1 }), async () => {
     assert.equal((await testApi().getData("monster", 1)).id, 1);
   });
+});
+
+test("requests go to the same-origin proxy with the session cookie and never carry signing headers", async () => {
+  await withFetch(() => json({ db: { status: "ok", responseMs: 3, checkedAt: "2026-12-04T00:00:00Z" } }), async (m) => {
+    await new AdminApiClient().getHealth(); // 既定のベースは /api/proxy（相対 URL）
+    assert.equal(m.calls[0].url, "/api/proxy/health");
+    assert.equal(m.calls[0].headers.get("X-Admin-Signature"), null);
+  });
+});
+
+test("a failed connection is an ApiNetworkError", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () => { throw new TypeError("Failed to fetch"); }) as typeof fetch;
+  try {
+    await assert.rejects(testApi().getHealth(), ApiNetworkError);
+  } finally {
+    globalThis.fetch = original;
+  }
 });

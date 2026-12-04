@@ -56,13 +56,22 @@ const BY_STATUS: Record<number, { title: string; detail: string }> = {
   503: { title: "この機能は API 側で設定されていません", detail: "素材の保存先（R2）の環境変数が未設定の可能性があります。" },
 };
 
+/** Next.js の中継（app/api/proxy）が返すエラーコード */
+export const PROXY_ERROR = { sessionExpired: "session_expired", notConfigured: "not_configured", upstreamUnreachable: "upstream_unreachable" } as const;
+
+const PROXY_ERRORS: Record<string, { title: string; detail: string }> = {
+  [PROXY_ERROR.sessionExpired]: { title: "ログインの有効期限が切れました", detail: "ログインし直してください。" },
+  [PROXY_ERROR.notConfigured]: { title: "管理 API が設定されていません", detail: "ADMIN_API_BASE_URL / AUTH_SHARED_SECRET を設定してください（.env.example を参照）。API なしで画面だけ確認するときは NEXT_PUBLIC_API_MOCKING=enabled。" },
+  [PROXY_ERROR.upstreamUnreachable]: { title: "管理 API に接続できません", detail: "API が起動しているか、ADMIN_API_BASE_URL が正しいかを確認してください。" },
+};
+
 /**
  * 例外を UserError にする。API 関連（設定・接続・HTTP エラー・応答形式）でなければ null を返す（呼び出し側は再 throw する。
  * redirect() や notFound() の内部例外を握りつぶさないため）。サーバーのメッセージは英語の定型文なので画面には出さず、422 の項目別メッセージだけを使う。
  */
 export function toUserError(e: unknown): UserError | null {
   if (e instanceof ApiConfigError) {
-    return { title: "管理 API が設定されていません", detail: `${e.message}。.env.example を参照して環境変数を設定してください（API なしで画面だけ確認するときは ADMIN_DATA_SOURCE=mock）。` };
+    return { title: "管理 API が設定されていません", detail: `${e.message}。.env.example を参照して環境変数を設定してください（API なしで画面だけ確認するときは NEXT_PUBLIC_API_MOCKING=enabled）。` };
   }
   if (e instanceof ApiNetworkError) {
     return { title: "管理 API に接続できません", detail: "API が起動しているか、ADMIN_API_BASE_URL が正しいかを確認してください。" };
@@ -71,6 +80,9 @@ export function toUserError(e: unknown): UserError | null {
     return { title: "API の応答が想定と異なります", detail: `${e.message}。API と画面のバージョンが合っていない可能性があります。` };
   }
   if (e instanceof ApiError) {
+    // ブラウザが呼ぶ Next.js 側の中継（app/api/proxy）が返す失敗。Go の API が返したものとは文言を分ける
+    const proxied = PROXY_ERRORS[e.code];
+    if (proxied) return { ...proxied, status: e.status, requestId: e.requestId };
     const base = BY_STATUS[e.status] ?? (e.status >= 500 ? { title: "API でエラーが発生しました", detail: "時間をおいて、もう一度お試しください。" } : { title: `API がエラーを返しました（${e.status}）`, detail: "" });
     const fields = e.fields.length ? Object.fromEntries(e.fields.map((f) => [f.field, f.message])) : undefined;
     return { title: base.title, detail: base.detail || undefined, status: e.status, fields, requestId: e.requestId };

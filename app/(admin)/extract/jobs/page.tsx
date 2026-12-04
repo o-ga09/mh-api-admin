@@ -8,15 +8,16 @@ import { StatusBadge } from "@/components/ui/Status";
 import { EmptyState } from "@/components/ui/States";
 import { DataTable } from "@/components/ui/Table";
 import { UnconnectedBadge, UnconnectedNotice } from "@/components/ui/Unconnected";
-import { getTableDef, listJobs } from "@/lib/data";
+import { getTableDef } from "@/lib/domain/schema";
+import { listJobs } from "@/lib/placeholder/jobs";
 import { formatDateTime } from "@/lib/format";
 import { JOB_STATUS } from "@/lib/status";
 import { Cluster, Stack, Text } from "@/components/ui/Layout";
 
 export const metadata = { title: "抽出ジョブ" };
 
-export default async function JobsPage() {
-  const jobs = await listJobs(); // 抽出ジョブは未接続（モック）
+export default function JobsPage() {
+  const jobs = listJobs(); // 抽出ジョブは未接続（仮表示）
   return (
     <Stack gap="lg">
       <PageHeader eyebrow="EXTRACT" emoji="🧪" title="抽出ジョブ" description="uploaded → extracting → extracted（レビュー待ち）→ approved → registered。失敗したジョブは理由を確認して再実行できます。" actions={<><UnconnectedBadge /><ButtonLink variant="brand" href="/extract/upload">素材をアップロード</ButtonLink></>} />

@@ -1,5 +1,5 @@
 // 画面確認用のスクリーンショットを docs/screenshots に出力する。
-// 事前に、同じ AUTH_SECRET と ALLOWED_SUBS=screenshot-owner、ADMIN_DATA_SOURCE=mock（固定のダミーデータ。DB なしで撮れる）を環境変数に置いて `npm run dev -- -p 3100` を起動しておく。
+// 事前に、同じ AUTH_SECRET と ALLOWED_SUBS=screenshot-owner、NEXT_PUBLIC_API_MOCKING=enabled（MSW が API を差し替える。DB なしで撮れる）を環境変数に置いて `npm run dev -- -p 3100` を起動しておく。
 // 全画面が認証必須のため、ログイン画面以外は、AUTH_SECRET で署名した検証用のセッション Cookie を付けて開く（実際の Google ログインは使わない）。
 import { encode } from "next-auth/jwt";
 import { chromium } from "playwright";

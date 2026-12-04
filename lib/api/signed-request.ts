@@ -16,7 +16,7 @@ function need(env: Env, name: string): string {
  * 署名する値と送る値は同じ path（クエリ込み）から作る。接続失敗・タイムアウトは ApiNetworkError にする。
  */
 export async function signedRequest(operator: Operator, path: string, init: RequestInit = {}, env: Env = process.env, now: Date = new Date()): Promise<Response> {
-  if (!path.startsWith("/api/admin/")) throw new Error("signedFetch: path must start with /api/admin/");
+  if (!path.startsWith("/api/admin/")) throw new Error("signedRequest: path must start with /api/admin/");
   const method = (init.method ?? "GET").toUpperCase();
   const headers = new Headers(init.headers);
   for (const [k, v] of Object.entries(authHeaders(need(env, "AUTH_SHARED_SECRET"), operator, method, path, now))) headers.set(k, v);

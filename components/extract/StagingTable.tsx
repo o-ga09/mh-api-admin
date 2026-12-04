@@ -3,7 +3,6 @@
 import { Check, X } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
-import { decideStagingAction } from "@/app/(admin)/staging/actions";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/Dialog";
 import { Checkbox, Field, Input } from "@/components/ui/Form";
@@ -11,7 +10,9 @@ import { StatusBadge } from "@/components/ui/Status";
 import { EmptyState, Notice } from "@/components/ui/States";
 import { DataTable } from "@/components/ui/Table";
 import { userErrorText } from "@/lib/api/errors";
-import type { StagingStatus, StagingView } from "@/lib/data";
+import type { StagingView } from "@/lib/domain/staging-view";
+import { userError } from "@/lib/queries/error";
+import { useDecideStaging } from "@/lib/queries/staging";
 import { formatDateTime } from "@/lib/format";
 import { STAGING_STATUS, VALIDATION } from "@/lib/status";
 import styles from "./StagingTable.module.css";
@@ -36,12 +37,11 @@ export function StagingTable({ rows, filterLabel, filters }: Props) {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [pending, setPending] = useState<null | { action: Action; ids: number[] }>(null);
   const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
+  const decide = useDecideStaging();
+  const busy = decide.isPending;
   const [notice, setNotice] = useState<null | { tone: "success" | "warning" | "danger"; title: string; text?: string }>(null);
-  // モック時は API が状態を変えないので、画面上だけ反映する
-  const [mockStatus, setMockStatus] = useState<Record<number, StagingStatus>>({});
 
-  const statusOf = (v: StagingView) => mockStatus[v.item.id] ?? v.item.status;
+  const statusOf = (v: StagingView) => v.item.status;
   const blocked = (v: StagingView) => v.errors.length > 0;
   const toggle = (id: number) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const ask = (action: Action, ids: number[]) => { setNotice(null); setReason(""); setPending({ action, ids }); };
@@ -50,21 +50,18 @@ export function StagingTable({ rows, filterLabel, filters }: Props) {
   async function apply() {
     if (!pending || busy) return;
     const { action, ids } = pending;
-    setBusy(true);
     try {
-      const r = await decideStagingAction(action, ids, action === "reject" ? reason : undefined);
+      const results = await decide.mutateAsync({ action, ids, reason: action === "reject" ? reason : undefined });
       setPending(null);
       setSelected(new Set());
-      if (!r.ok) return setNotice({ tone: "danger", title: "処理できませんでした", text: userErrorText(r.error) });
-      const ok = r.results.filter((x) => x.ok).map((x) => x.id);
-      const failed = r.results.flatMap((x) => (x.ok ? [] : [{ id: x.id, text: userErrorText(x.error) }]));
-      if (r.mock) setMockStatus((m) => ({ ...m, ...Object.fromEntries(ok.map((id) => [id, action === "approve" ? "registered" : "rejected"])) }));
+      const ok = results.filter((x) => x.ok).map((x) => x.id);
+      const failed = results.flatMap((x) => (x.ok ? [] : [{ id: x.id, text: userErrorText(x.error) }]));
       const label = (id: number) => rows.find((v) => v.item.id === id)?.label ?? `#${id}`;
-      const mockNote = r.mock ? "（モック: 実際には書き込んでいません）" : "";
-      if (failed.length === 0) setNotice({ tone: "success", title: `${ok.length} 件を${DONE[action]}しました${mockNote}` });
+      if (failed.length === 0) setNotice({ tone: "success", title: `${ok.length} 件を${DONE[action]}しました` });
       else setNotice({ tone: ok.length ? "warning" : "danger", title: `${ok.length} 件を${DONE[action]}し、${failed.length} 件は処理できませんでした`, text: failed.map((f) => `${label(f.id)}: ${f.text}`).join(" / ") });
-    } finally {
-      setBusy(false);
+    } catch (e) {
+      setPending(null);
+      setNotice({ tone: "danger", title: "処理できませんでした", text: userErrorText(userError(e)) });
     }
   }
 

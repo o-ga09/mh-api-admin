@@ -1,28 +1,16 @@
 import type { ReactNode } from "react";
 import { signOut } from "@/auth";
 import { AppShell } from "@/components/layout/AppShell";
-import { requireOperator } from "@/lib/auth/session";
-import { attempt } from "@/lib/api/attempt";
+import { AppProviders } from "@/components/providers/AppProviders";
 import { Stack } from "@/components/ui/Layout";
 import { Notice } from "@/components/ui/States";
-import { TABLES, dataSource, listStaging } from "@/lib/data";
-
-/** 設定が不正でも画面（エラー表示）は開けるようにする。不正な設定は各ページが API のエラーとして表示する */
-const isMock = () => {
-  try {
-    return dataSource() === "mock";
-  } catch {
-    return false;
-  }
-};
+import { requireOperator } from "@/lib/auth/session";
+import { TABLES } from "@/lib/domain/schema";
+import { MOCKING_ENABLED } from "@/lib/mocking";
 
 export default async function AdminLayout({ children }: { children: ReactNode }) {
-  // proxy に加えて、サーバー側でも検証する（ADR-0001）
+  // proxy に加えて、サーバー側でも検証する（ADR-0001）。データの取得は画面（クライアント）が TanStack Query で /api/proxy を呼ぶ
   const operator = await requireOperator();
-  // 件数バッジのためだけの取得。待たずにシェルを出し（Promise のまま渡す）、API が使えないときも画面（エラー表示を含む）は開けるようにする
-  const pendingCount = attempt(() => listStaging({ status: "pending", pageSize: 1 }))
-    .then((r) => (r.ok ? r.data.total : null))
-    .catch(() => null);
   const dataTables = TABLES.filter((t) => t.primary).map((t) => ({ key: t.key, label: t.label }));
 
   async function signOutAction() {
@@ -31,20 +19,17 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   }
 
   return (
-    <AppShell
-      user={{ name: operator.email || operator.sub, email: operator.email }}
-      signOutAction={signOutAction}
-      stagingCount={pendingCount}
-      dataTables={dataTables}
-    >
-      <Stack gap="lg">
-        {isMock() ? (
-          <Notice tone="warning" title="モックデータで表示しています（ADMIN_DATA_SOURCE=mock）">
-            管理 API には接続していません。表示は固定のダミーデータで、書き込みは保存されません。
-          </Notice>
-        ) : null}
-        {children}
-      </Stack>
-    </AppShell>
+    <AppProviders>
+      <AppShell user={{ name: operator.email || operator.sub, email: operator.email }} signOutAction={signOutAction} dataTables={dataTables}>
+        <Stack gap="lg">
+          {MOCKING_ENABLED ? (
+            <Notice tone="warning" title="モックデータで表示しています（NEXT_PUBLIC_API_MOCKING=enabled）">
+              管理 API には接続していません。MSW が API の応答を差し替えていて、書き込みはこのタブのメモリにだけ反映されます（再読み込みで元に戻ります）。
+            </Notice>
+          ) : null}
+          {children}
+        </Stack>
+      </AppShell>
+    </AppProviders>
   );
 }

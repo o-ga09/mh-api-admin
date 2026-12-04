@@ -1,7 +1,7 @@
 import { Filter } from "lucide-react";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Select, SearchInput } from "@/components/ui/Form";
-import type { TableDef } from "@/lib/data";
+import type { TableDef } from "@/lib/domain/types";
 import styles from "./AuditToolbar.module.css";
 
 interface Props {

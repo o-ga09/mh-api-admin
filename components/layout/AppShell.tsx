@@ -3,8 +3,9 @@
 import { Menu, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Suspense, use, useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
+import { usePendingCount } from "@/lib/queries/staging";
 import { NAV } from "./nav";
 import { ThemeSwitcher } from "./ThemeSwitcher";
 import styles from "./AppShell.module.css";
@@ -20,13 +21,12 @@ interface Props {
   user: { name: string; email: string };
   /** サインアウトの Server Action */
   signOutAction: () => Promise<void>;
-  /** 承認待ちの件数。API の応答を待たずにシェルを表示するため Promise で受け取る。取得できなかったときは null（バッジを出さない） */
-  stagingCount: Promise<number | null>;
   dataTables: ShellNavTable[];
 }
 
-function CountBadge({ count }: { count: Promise<number | null> }) {
-  const n = use(count) ?? 0;
+/** 承認待ちの件数。API の応答を待たずにシェルを表示し、取得できなかったとき（API 不調など）はバッジを出さない */
+function CountBadge() {
+  const n = usePendingCount().data ?? 0;
   return n > 0 ? (
     <span className={styles.badge} aria-label={`${n} 件`}>
       {n}
@@ -35,7 +35,7 @@ function CountBadge({ count }: { count: Promise<number | null> }) {
 }
 
 /** 左にサイドメニュー、右にメイン画面。タブレット幅以下ではメニューを折りたたむ（ログイン画面は使わない） */
-export function AppShell({ children, user, signOutAction, stagingCount, dataTables }: Props) {
+export function AppShell({ children, user, signOutAction, dataTables }: Props) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
 
@@ -77,11 +77,7 @@ export function AppShell({ children, user, signOutAction, stagingCount, dataTabl
                       <Link href={item.href} className={styles.link} aria-current={active && pathname === item.href ? "page" : undefined} data-active={active} onClick={close}>
                         <Icon size={18} aria-hidden="true" />
                         {item.label}
-                        {item.badge === "staging" ? (
-                          <Suspense fallback={null}>
-                            <CountBadge count={stagingCount} />
-                          </Suspense>
-                        ) : null}
+                        {item.badge === "staging" ? <CountBadge /> : null}
                       </Link>
                       {item.href === "/data" && active ? (
                         <ul className={styles.sub}>

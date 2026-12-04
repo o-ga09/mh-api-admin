@@ -4,7 +4,7 @@ import { Card, CardHeader } from "@/components/ui/Card";
 import { Text } from "@/components/ui/Layout";
 import { UnconnectedBadge } from "@/components/ui/Unconnected";
 import type { UserError } from "@/lib/api/errors";
-import type { ExtractionJob } from "@/lib/data";
+import type { ExtractionJob } from "@/lib/domain/types";
 import { formatFullDateTime } from "@/lib/format";
 import styles from "./CandidateReview.module.css";
 

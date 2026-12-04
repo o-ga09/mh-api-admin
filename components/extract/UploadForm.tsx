@@ -3,13 +3,15 @@
 import { CircleCheck, ScanSearch, TriangleAlert, Upload } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { createStagingAction, issueUploadUrlAction } from "@/app/(admin)/extract/upload/actions";
 import { Button } from "@/components/ui/Button";
 import { FileDropzone } from "@/components/ui/FileDropzone";
 import { Field, Select, Textarea } from "@/components/ui/Form";
 import { Notice } from "@/components/ui/States";
 import { UnconnectedBadge } from "@/components/ui/Unconnected";
 import { userErrorText } from "@/lib/api/errors";
+import { userError } from "@/lib/queries/error";
+import { useIssueUploadUrl } from "@/lib/queries/media";
+import { useCreateStaging } from "@/lib/queries/staging";
 import { Cluster, Stack, Text } from "@/components/ui/Layout";
 
 type Uploaded = { name: string; ok: true; mediaId: number; key: string } | { name: string; ok: false; message: string };
@@ -27,28 +29,33 @@ async function putToR2(file: File, url: string, headers: Record<string, string>)
 export function UploadForm({ tables }: { tables: { key: string; label: string }[] }) {
   const [files, setFiles] = useState<File[]>([]);
   const [table, setTable] = useState("monster");
-  const [busy, setBusy] = useState(false);
+  const issueUrl = useIssueUploadUrl();
+  const createStaging = useCreateStaging();
+  const [uploading, setUploading] = useState(false);
+  const busy = uploading || createStaging.isPending;
   const [uploaded, setUploaded] = useState<Uploaded[]>([]);
   const [started, setStarted] = useState(false);
   const [json, setJson] = useState("");
   const [staging, setStaging] = useState<null | { tone: "success" | "danger"; text: string; jobId?: string }>(null);
 
   async function upload() {
-    setBusy(true);
+    setUploading(true);
     setStarted(false);
     const out: Uploaded[] = [];
     for (const file of files) {
       const kind = file.type.startsWith("video/") ? "video" : "image";
-      const r = await issueUploadUrlAction({ kind, filename: file.name, contentType: file.type, size: file.size });
-      if (!r.ok) {
-        out.push({ name: file.name, ok: false, message: userErrorText(r.error) });
+      let issued;
+      try {
+        issued = await issueUrl.mutateAsync({ kind, filename: file.name, contentType: file.type, size: file.size });
+      } catch (e) {
+        out.push({ name: file.name, ok: false, message: userErrorText(userError(e)) });
         continue;
       }
-      const err = await putToR2(file, r.url, r.headers);
-      out.push(err ? { name: file.name, ok: false, message: err } : { name: file.name, ok: true, mediaId: r.mediaId, key: r.key });
+      const err = await putToR2(file, issued.url, issued.headers);
+      out.push(err ? { name: file.name, ok: false, message: err } : { name: file.name, ok: true, mediaId: issued.media.id, key: issued.media.key });
     }
     setUploaded(out);
-    setBusy(false);
+    setUploading(false);
   }
 
   async function register() {
@@ -59,13 +66,19 @@ export function UploadForm({ tables }: { tables: { key: string; label: string }[
     } catch {
       return setStaging({ tone: "danger", text: "JSON として読み取れません。" });
     }
-    setBusy(true);
+    if (typeof extracted !== "object" || extracted === null || Array.isArray(extracted)) {
+      return setStaging({ tone: "danger", text: "JSON オブジェクト（項目名 → 値）を指定してください。" });
+    }
     const media = uploaded.find((u): u is Extract<Uploaded, { ok: true }> => u.ok);
-    const r = await createStagingAction({ resource: table, extracted, mediaId: media?.mediaId });
-    setBusy(false);
-    if (!r.ok) return setStaging({ tone: "danger", text: userErrorText(r.error) });
-    setStaging({ tone: "success", text: `承認待ちに登録しました（候補 #${r.id}）。`, jobId: r.jobId });
-    setJson("");
+    // 抽出ジョブ（Vertex AI）はまだ無いので、手動登録の候補は「manual-日時-乱数」のジョブ ID でまとめる
+    const jobId = `manual-${new Date().toISOString().replace(/\D/g, "").slice(0, 14)}-${crypto.randomUUID().slice(0, 8)}`;
+    try {
+      const item = await createStaging.mutateAsync({ jobId, resource: table, mediaId: media?.mediaId ?? null, extracted: extracted as Record<string, unknown> });
+      setStaging({ tone: "success", text: `承認待ちに登録しました（候補 #${item.id}）。`, jobId: item.jobId });
+      setJson("");
+    } catch (e) {
+      setStaging({ tone: "danger", text: userErrorText(userError(e)) });
+    }
   }
 
   return (

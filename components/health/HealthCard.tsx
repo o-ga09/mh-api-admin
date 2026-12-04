@@ -3,7 +3,7 @@ import { IconContainer } from "@/components/ui/IconContainer";
 import { StatusBadge } from "@/components/ui/Status";
 import { UnconnectedBadge } from "@/components/ui/Unconnected";
 import { cx } from "@/lib/cx";
-import type { HealthCheck } from "@/lib/data";
+import type { HealthCheck } from "@/lib/domain/types";
 import { formatDateTime } from "@/lib/format";
 import { healthKind } from "@/lib/status";
 import styles from "./HealthCard.module.css";

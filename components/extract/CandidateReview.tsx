@@ -2,7 +2,6 @@
 
 import { Check, X } from "lucide-react";
 import { useState } from "react";
-import { decideStagingAction } from "@/app/(admin)/staging/actions";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/Dialog";
@@ -10,7 +9,10 @@ import { Field, Input, Select, Textarea } from "@/components/ui/Form";
 import { StatusBadge } from "@/components/ui/Status";
 import { Notice } from "@/components/ui/States";
 import { userErrorText } from "@/lib/api/errors";
-import type { FieldDef, StagingStatus, StagingView } from "@/lib/data";
+import { userError } from "@/lib/queries/error";
+import { useDecideStaging } from "@/lib/queries/staging";
+import type { FieldDef } from "@/lib/domain/types";
+import type { StagingView } from "@/lib/domain/staging-view";
 import { formatDateTime } from "@/lib/format";
 import { STAGING_STATUS, VALIDATION } from "@/lib/status";
 import styles from "./CandidateReview.module.css";
@@ -28,29 +30,26 @@ const text = (v: unknown) => (v === null || v === undefined ? "" : typeof v === 
  */
 export function CandidateReview({ view, fields }: Props) {
   const { item, label, errors } = view;
-  const [override, setOverride] = useState<StagingStatus | null>(null);
   const [dialog, setDialog] = useState<null | "approve" | "reject">(null);
   const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
+  const decide = useDecideStaging();
+  const busy = decide.isPending;
   const [notice, setNotice] = useState<null | { tone: "success" | "danger"; text: string }>(null);
-  const status = override ?? item.status;
+  const status = item.status;
   const decided = status !== "pending";
   const v = VALIDATION[errors.length ? "error" : "ok"];
   const errorOf = (key: string) => errors.find((e) => e.field === key)?.message;
 
-  async function decide(action: "approve" | "reject") {
+  async function decideItem(action: "approve" | "reject") {
     if (busy) return;
-    setBusy(true);
     try {
-      const r = await decideStagingAction(action, [item.id], action === "reject" ? reason : undefined);
+      const [one] = await decide.mutateAsync({ action, ids: [item.id], reason: action === "reject" ? reason : undefined });
       setDialog(null);
-      if (!r.ok) return setNotice({ tone: "danger", text: userErrorText(r.error) });
-      const one = r.results[0];
       if (!one?.ok) return setNotice({ tone: "danger", text: one ? userErrorText(one.error) : "結果を取得できませんでした" });
-      setOverride(action === "approve" ? "registered" : "rejected");
-      setNotice({ tone: "success", text: `${action === "approve" ? "承認して本番に反映しました" : "却下しました"}${r.mock ? "（モック: 実際には書き込んでいません）" : ""}` });
-    } finally {
-      setBusy(false);
+      setNotice({ tone: "success", text: action === "approve" ? "承認して本番に反映しました" : "却下しました" });
+    } catch (e) {
+      setDialog(null);
+      setNotice({ tone: "danger", text: userErrorText(userError(e)) });
     }
   }
 
@@ -88,8 +87,8 @@ export function CandidateReview({ view, fields }: Props) {
         <Button variant="brand" size="sm" leadingIcon={<Check size={14} />} disabled={decided || errors.length > 0 || busy} onClick={() => setDialog("approve")}>承認して反映</Button>
         <Button variant="danger" size="sm" leadingIcon={<X size={14} />} disabled={decided || busy} onClick={() => setDialog("reject")}>却下</Button>
       </div>
-      <ConfirmDialog open={dialog === "approve"} busy={busy} onCancel={() => setDialog(null)} onConfirm={() => decide("approve")} title="この候補を承認して本番 DB に反映します" description="検証を再実行したうえで、手入力と同じ経路で本番テーブルに書き込み、監査ログに記録します。取り消せません。" confirmLabel="承認して反映する" />
-      <ConfirmDialog open={dialog === "reject"} busy={busy} onCancel={() => setDialog(null)} onConfirm={() => decide("reject")} tone="danger" title="この候補を却下しますか？" description="却下した候補は本番 DB に登録されません。" confirmLabel="却下する">
+      <ConfirmDialog open={dialog === "approve"} busy={busy} onCancel={() => setDialog(null)} onConfirm={() => decideItem("approve")} title="この候補を承認して本番 DB に反映します" description="検証を再実行したうえで、手入力と同じ経路で本番テーブルに書き込み、監査ログに記録します。取り消せません。" confirmLabel="承認して反映する" />
+      <ConfirmDialog open={dialog === "reject"} busy={busy} onCancel={() => setDialog(null)} onConfirm={() => decideItem("reject")} tone="danger" title="この候補を却下しますか？" description="却下した候補は本番 DB に登録されません。" confirmLabel="却下する">
         <Field label="却下の理由（任意・500 文字まで）" htmlFor={`reject-reason-${item.id}`}>
           <Input id={`reject-reason-${item.id}`} value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} autoComplete="off" />
         </Field>

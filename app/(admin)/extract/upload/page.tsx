@@ -5,15 +5,16 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/Status";
 import { DataTable } from "@/components/ui/Table";
 import { UnconnectedBadge } from "@/components/ui/Unconnected";
-import { TABLES, listJobs } from "@/lib/data";
+import { TABLES } from "@/lib/domain/schema";
+import { listJobs } from "@/lib/placeholder/jobs";
 import { formatDateTime } from "@/lib/format";
 import { JOB_STATUS } from "@/lib/status";
 import { Grid, Stack, Text } from "@/components/ui/Layout";
 
 export const metadata = { title: "素材アップロード" };
 
-export default async function UploadPage() {
-  const jobs = (await listJobs()).slice(0, 4);
+export default function UploadPage() {
+  const jobs = listJobs().slice(0, 4);
   return (
     <Stack gap="lg">
       <PageHeader eyebrow="EXTRACT" emoji="📷" title="素材アップロード" description="ゲームの画像・動画をアップロードし、Vertex AI でデータ候補を抽出します。結果は承認待ちに入り、承認するまで本番 DB には反映されません。" />

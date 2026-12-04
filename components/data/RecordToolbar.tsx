@@ -1,7 +1,7 @@
 import { Filter } from "lucide-react";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Checkbox, SearchInput, Select } from "@/components/ui/Form";
-import type { FieldDef } from "@/lib/data";
+import type { FieldDef } from "@/lib/domain/types";
 import styles from "./RecordToolbar.module.css";
 
 interface Props {
