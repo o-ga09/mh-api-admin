@@ -36,7 +36,7 @@
 決定が要る論点ではなく、実装の中で詰める細目。
 
 - ~~MySQL の権限付与（`GRANT`）の手順~~ → [04-migrations.md](04-migrations.md)（マイグレーションに入れず、管理者の冪等な手順にした。[ADR-0007](adr/0007-migration-policy.md)）
-- 管理画面専用スキーマのテーブル定義（ステージング、監査は `migrations/` に実装済み。ヘルス履歴は未定）とヘルス履歴の保持期間
+- 管理画面専用スキーマのテーブル定義（ステージング・監査・素材は `internal/model` に実装済み。ヘルス履歴は未定）とヘルス履歴の保持期間
 - Vercel から Vertex AI を呼ぶ認証方式
 - 許可リストでの `sub` の紐づけ手順（[ADR-0002](adr/0002-google-login-allowlist.md)）
 - R2 の署名付き URL の有効期限、ディレクトリ名（[ADR-0005](adr/0005-store-source-media-in-r2.md)）
@@ -45,12 +45,9 @@
 
 - 本番 MySQL のバックアップ・復元手段（オーナー確定。不要）
 
-## マイグレーションのデプロイ前提（[04-migrations.md](04-migrations.md)）
+## マイグレーションの前提（[04-migrations.md](04-migrations.md)）
 
-管理画面専用スキーマのマイグレーションを ArgoCD の PreSync で動かすために、デプロイ前に揃える項目（オーナー作業）。
+本番のテーブルは MH-API リポジトリの PR で管理する（このリポジトリにマイグレーション用のコンテナ・Job はない。[ADR-0007](adr/0007-migration-policy.md)）。
 
-- [ ] 管理画面専用スキーマ・DDL ユーザーの用意（MySQL 側）
-- [ ] マイグレーション用イメージのビルド・push（`Dockerfile` の `deploy-migration`）と、アプリ CI での image 更新（container 名 `migration`）
-- [ ] `DATABASE_URL` の SealedSecret（namespace `mh-api-admin`）
-- [ ] infra の PR [#25](https://github.com/o-ga09/infra/pull/25)（`apps/mh-api-admin.yaml`、`manifests/mh-api-admin/`）に、SealedSecret と実在する image を足して、レビュー・マージ
-- [ ] Read / Write ユーザーの GRANT（`migrations/grants.sql.tmpl`）
+- [ ] 管理画面専用のテーブル（ステージング・監査・メディア・ヘルス履歴）を、MH-API の PR で追加（定義は `internal/model/admin.go` の gorm タグを元にする）
+- [ ] Read / Write ユーザーの GRANT（`internal/testdb/grants.sql.tmpl`）

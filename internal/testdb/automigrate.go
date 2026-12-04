@@ -20,7 +20,35 @@ import (
 const (
 	TestDBPrefix  = "mh_t_"    // go test が作る使い捨てスキーマ
 	LocalDBPrefix = "mh_local" // ローカル開発（docker compose）用。cmd/devdb が作る
+	// LocalAdminDBPrefix はローカル開発用の管理画面専用スキーマ。
+	LocalAdminDBPrefix = "mh_admin_local"
 )
+
+// guard は接続先の DB 名がテスト用・ローカル用でなければエラーにする。本番の DB には AutoMigrate させない。
+func guard(g *gorm.DB) error {
+	var name string
+	if err := g.Raw("SELECT DATABASE()").Scan(&name).Error; err != nil {
+		return err
+	}
+	for _, p := range []string{TestDBPrefix, LocalDBPrefix, LocalAdminDBPrefix} {
+		if strings.HasPrefix(name, p) {
+			return nil
+		}
+	}
+	return fmt.Errorf("testdb: refusing to AutoMigrate database %q: only %q*, %q* or %q* databases are allowed", name, TestDBPrefix, LocalDBPrefix, LocalAdminDBPrefix)
+}
+
+// AutoMigrateAdmin は管理画面専用テーブル（監査・ステージング・素材）を、internal/model の GORM モデルから作る。
+// 本番のテーブルは MH-API リポジトリの PR で管理する。これはテスト・ローカル開発用の近似（外部キーは持たない）。
+func AutoMigrateAdmin(g *gorm.DB) error {
+	if err := guard(g); err != nil {
+		return err
+	}
+	if err := g.AutoMigrate(&model.AuditLog{}, &model.MediaAsset{}, &model.StagingItem{}); err != nil {
+		return fmt.Errorf("testdb: auto migrate admin tables: %w", err)
+	}
+	return nil
+}
 
 // AutoMigrateMHAPI は model.Resources（MH-API の 15 テーブル）に対応する GORM モデルを db.AutoMigrate で作る。
 // 接続先の DB 名がテスト用・ローカル用でなければ何もせずエラーを返す。
@@ -30,12 +58,8 @@ const (
 // （monster は (id, monster_id)）、MH-API の migration が付けた一部のインデックスは再現しない。
 // テスト・ローカル開発用の近似であり、スキーマの正しさの確認には MH-API 側の migration を使う。
 func AutoMigrateMHAPI(g *gorm.DB) error {
-	var name string
-	if err := g.Raw("SELECT DATABASE()").Scan(&name).Error; err != nil {
+	if err := guard(g); err != nil {
 		return err
-	}
-	if !strings.HasPrefix(name, TestDBPrefix) && !strings.HasPrefix(name, LocalDBPrefix) {
-		return fmt.Errorf("testdb: refusing to AutoMigrate database %q: only %q* or %q* databases are allowed", name, TestDBPrefix, LocalDBPrefix)
 	}
 	// FK の無いモデルなので順序は問わない。
 	for _, r := range model.Resources() {

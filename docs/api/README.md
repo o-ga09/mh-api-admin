@@ -33,8 +33,6 @@ internal/service    検証 + トランザクション + 監査ログ（Echo に�
 internal/audit      監査ログの記録
 internal/staging    ステージングの登録・承認・却下
 internal/media      素材の R2 署名付き URL（aws-sdk-go-v2 の S3 presign）とメタデータ
-migrations          管理画面専用スキーマのマイグレーション（sql-migrate 形式。cmd/migrate が embed して実行）と、権限付与の雛形（grants.sql.tmpl）
-cmd/migrate         マイグレーションの実行（-command up|down|status|new。sql-migrate を直接呼ぶ。履歴（gorp_migrations）は管理画面専用スキーマ内。ArgoCD PreSync の Job）
 internal/testdb     テスト・ローカル用の MySQL（MH-API のテーブルは GORM の AutoMigrate。本番には実行しない）
 ```
 
@@ -55,7 +53,7 @@ internal/testdb     テスト・ローカル用の MySQL（MH-API のテーブ�
 
 ## 実行
 
-事前に MySQL 側で、管理画面専用スキーマの作成（`./migrate -command up`。`DATABASE_URL` は DDL 権限のあるユーザーで、管理画面専用スキーマを指す）と、Read / Write ユーザーの作成（`migrations/grants.sql.tmpl` の値を置換して管理者が実行）が必要。API のユーザーには DDL 権限を与えない。本番では ArgoCD の PreSync の Job が `./migrate -command up` を実行する。手順は [04-migrations.md](../04-migrations.md)。
+事前に MySQL 側で、管理画面専用のテーブルの作成（本番は MH-API リポジトリの PR で追加する。ローカルは `make dev-db`）と、Read / Write ユーザーの作成（`internal/testdb/grants.sql.tmpl` の値を置換して管理者が実行）が必要。API のユーザーには DDL 権限を与えない。本番のテーブルは MH-API 側のマイグレーションで作る。GRANT の手順は [04-migrations.md](../04-migrations.md)。
 
 
 Go 1.26 以上が PATH に必要（`next dev` / `next build` で使う。`next start` は不要）。Turbopack（既定）が必須。
@@ -71,12 +69,12 @@ npm run dev        # または npm run build && npm run start
 ルートには `node_modules/` があり、`app/` のディレクトリ名に `[id]` が含まれるため、`./...` は使わず、パッケージを明示する。
 
 ```sh
-go vet ./cmd/... ./internal/... ./migrations/...
-go build ./cmd/... ./internal/... ./migrations/...
-golangci-lint run ./cmd/... ./internal/... ./migrations/...
-go test ./cmd/... ./internal/... ./migrations/...   # MySQL を使うテストは TEST_MYSQL_ADDR がなければスキップ
+go vet ./internal/...
+go build ./internal/...
+golangci-lint run ./internal/...
+go test ./internal/...   # MySQL を使うテストは TEST_MYSQL_ADDR がなければスキップ
 docker compose up -d                                # mysql:8.0.28（localhost:33306）
-TEST_MYSQL_ADDR=127.0.0.1:33306 TEST_MYSQL_ROOT_PASSWORD=root go test ./cmd/... ./internal/... ./migrations/...
+TEST_MYSQL_ADDR=127.0.0.1:33306 TEST_MYSQL_ROOT_PASSWORD=root go test ./internal/...
 npm run lint && npm run build                       # route.go のビルドも含む
 ```
 
