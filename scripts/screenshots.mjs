@@ -1,12 +1,23 @@
-// 画面確認用のスクリーンショットを docs/screenshots に出力する。事前に `npm run dev -- -p 3100` を起動しておく。
+// 画面確認用のスクリーンショットを docs/screenshots に出力する。
+// 事前に、同じ AUTH_SECRET と ALLOWED_SUBS=screenshot-owner を環境変数に置いて `npm run dev -- -p 3100` を起動しておく。
+// 全画面が認証必須のため、ログイン画面以外は、AUTH_SECRET で署名した検証用のセッション Cookie を付けて開く（実際の Google ログインは使わない）。
+import { encode } from "next-auth/jwt";
 import { chromium } from "playwright";
 
 const BASE = process.env.BASE ?? "http://localhost:3100";
 const OUT = new URL("../docs/screenshots/", import.meta.url).pathname;
 const browser = await chromium.launch();
+const SESSION_COOKIE = "authjs.session-token";
+const sessionToken = await encode({
+  token: { sub: "screenshot-owner", email: "owner@example.com", googleEmailVerified: true },
+  secret: process.env.AUTH_SECRET,
+  salt: SESSION_COOKIE,
+  maxAge: 3600,
+});
 
-async function shot(name, path, { theme = "light", width = 1440, height = 900, full = false, act } = {}) {
+async function shot(name, path, { theme = "light", width = 1440, height = 900, full = false, anon = false, act } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, colorScheme: theme });
+  if (!anon) await ctx.addCookies([{ name: SESSION_COOKIE, value: sessionToken, url: BASE }]);
   await ctx.addInitScript((t) => localStorage.setItem("mh-admin-prefs", JSON.stringify({ theme: t })), theme);
   const page = await ctx.newPage();
   await page.goto(BASE + path, { waitUntil: "networkidle" });
@@ -25,8 +36,8 @@ for (const theme of ["light", "dark"]) {
 }
 
 // その他の画面（ライト）
-await shot("login", "/login");
-await shot("login-denied", "/login?error=denied");
+await shot("login", "/login", { anon: true });
+await shot("login-denied", "/login?error=AccessDenied", { anon: true });
 await shot("health", "/health", { full: true });
 await shot("data-index", "/data");
 await shot("data-edit-monster", "/data/monster/1", { full: true });
