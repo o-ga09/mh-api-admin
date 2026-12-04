@@ -14,7 +14,7 @@ migrate-up:
 	$(GO) run ./cmd/migrate -command up
 
 migrate-down:
-	$(GO) run ./cmd/migrate -command down -limit $${LIMIT:-1}
+	$(GO) run ./cmd/migrate -command down
 
 migrate-status:
 	$(GO) run ./cmd/migrate -command status

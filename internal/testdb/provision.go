@@ -1,17 +1,16 @@
 package testdb
 
 import (
-	"context"
 	"database/sql"
 	"fmt"
 	"strings"
 
 	"github.com/go-sql-driver/mysql"
+	migrate "github.com/rubenv/sql-migrate"
 	gormmysql "gorm.io/driver/mysql"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	"github.com/o-ga09/mh-api-admin/internal/migrator"
 	"github.com/o-ga09/mh-api-admin/migrations"
 )
 
@@ -24,7 +23,7 @@ type Names struct {
 }
 
 // Provision は、作成済みの MH-API 用 DB（n.DB）にテーブルを AutoMigrate し、管理画面専用スキーマを
-// 本番と同じマイグレーション（internal/migrator）で作り、Read / Write ユーザーに権限を付ける。
+// 本番と同じマイグレーション（cmd/migrate と同じ sql-migrate）で作り、Read / Write ユーザーに権限を付ける。
 // root は DDL・GRANT 権限のあるユーザーの設定。ローカル（テスト・開発）専用。
 func Provision(root *sql.DB, rootCfg *mysql.Config, n Names) error {
 	mhapiCfg := rootCfg.Clone()
@@ -40,17 +39,18 @@ func Provision(root *sql.DB, rootCfg *mysql.Config, n Names) error {
 		return err
 	}
 
-	adminCfg := rootCfg.Clone()
-	adminCfg.DBName = n.Admin
-	if err := migrator.EnsureDatabase(context.Background(), adminCfg.FormatDSN()); err != nil {
+	// 管理画面専用スキーマ: cmd/migrate と同じ sql-migrate（履歴テーブルも同じ設定）。
+	if _, err := root.Exec("CREATE DATABASE IF NOT EXISTS `" + n.Admin + "` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"); err != nil {
 		return err
 	}
+	adminCfg := rootCfg.Clone()
+	adminCfg.DBName = n.Admin
 	adminDB, err := sql.Open("mysql", adminCfg.FormatDSN())
 	if err != nil {
 		return err
 	}
 	defer func() { _ = adminDB.Close() }()
-	if _, err := migrator.New(adminDB).Up(context.Background()); err != nil {
+	if _, err := migrate.Exec(adminDB, "mysql", migrations.Source, migrate.Up); err != nil {
 		return fmt.Errorf("testdb: admin migrations: %w", err)
 	}
 

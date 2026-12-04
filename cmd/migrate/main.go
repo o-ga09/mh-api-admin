@@ -8,90 +8,124 @@
 package main
 
 import (
-	"context"
+	"database/sql"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
 	"time"
 
-	_ "github.com/go-sql-driver/mysql"
+	"github.com/go-sql-driver/mysql"
+	migrate "github.com/rubenv/sql-migrate"
 
-	"github.com/o-ga09/mh-api-admin/internal/migrator"
+	"github.com/o-ga09/mh-api-admin/migrations"
 )
 
 const layout = "20060102150405"
 
 func main() {
-	var command, name, dir string
-	var limit int
-	flag.StringVar(&command, "command", "", "migrate command (up|down|status|new)")
-	flag.StringVar(&name, "name", "", "name for new migration (-command new)")
-	flag.StringVar(&dir, "migration-dir", "migrations", "directory for -command new (the files themselves are embedded in the binary)")
-	flag.IntVar(&limit, "limit", 0, "number of migrations to roll back with -command down (0 = all, same as MH-API)")
+	var command, name, migrationDir string
+
+	flag.StringVar(&command, "command", "", "migrate command (up|down|new|status)")
+	flag.StringVar(&name, "name", "", "name for new migration")
+	flag.StringVar(&migrationDir, "migration-dir", "migrations", "directory for new migration files (the migrations themselves are embedded in the binary)")
 	flag.Parse()
 
-	if err := run(context.Background(), command, name, dir, limit); err != nil {
+	if err := run(os.Stdout, command, name, migrationDir, os.Getenv("DATABASE_URL")); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(ctx context.Context, command, name, dir string, limit int) error {
+func run(out io.Writer, command, name, migrationDir, dsn string) error {
 	if command == "new" {
-		return newMigration(dir, name)
-	}
-	dsn := os.Getenv("DATABASE_URL")
-	if dsn == "" {
-		return fmt.Errorf("DATABASE_URL is required")
+		return newMigration(out, migrationDir, name)
 	}
 	switch command {
 	case "up", "down", "status":
 	default:
 		return fmt.Errorf("invalid command %q. use up, down, status, or new", command)
 	}
-	if command == "up" {
-		if err := migrator.EnsureDatabase(ctx, dsn); err != nil {
-			return err
-		}
-	}
-	db, err := migrator.Open(dsn)
+
+	db, err := setupDB(dsn, command == "up")
 	if err != nil {
 		return err
 	}
 	defer func() { _ = db.Close() }()
-	m := migrator.New(db)
+
+	// 履歴テーブルは MH-API 本体と同じ設定（sql-migrate の既定の gorp_migrations）。接続先が管理画面専用スキーマなので、
+	// 履歴はそのスキーマ内に作られ、MH-API 本体の DB の履歴とは物理的に混ざらない。
 
 	switch command {
 	case "up":
-		n, err := m.Up(ctx)
+		n, err := migrate.Exec(db, "mysql", migrations.Source, migrate.Up)
 		if err != nil {
 			return err
 		}
-		fmt.Printf("Applied %d migrations\n", n)
+		_, _ = fmt.Fprintf(out, "Applied %d migrations\n", n)
 	case "down":
-		n, err := m.Down(ctx, limit)
+		n, err := migrate.Exec(db, "mysql", migrations.Source, migrate.Down)
 		if err != nil {
 			return err
 		}
-		fmt.Printf("Rolled back %d migrations\n", n)
+		_, _ = fmt.Fprintf(out, "Rolled back %d migrations\n", n)
 	case "status":
-		st, err := m.Status(ctx)
+		records, err := migrate.GetMigrationRecords(db, "mysql")
 		if err != nil {
 			return err
 		}
-		for _, s := range st {
-			if s.AppliedAt != nil {
-				fmt.Printf("Applied: %s (%s)\n", s.ID, s.AppliedAt.Format(time.RFC3339))
-			} else {
-				fmt.Printf("Pending: %s\n", s.ID)
-			}
+		for _, record := range records {
+			_, _ = fmt.Fprintf(out, "Applied: %s\n", record.Id)
 		}
 	}
 	return nil
 }
 
-func newMigration(dir, name string) error {
+// setupDB は DATABASE_URL で接続する。sql-migrate は履歴の日時を読むため parseTime を有効にする。
+// create のとき（up）は、管理画面専用スキーマが無ければ作る（DB 名なしで接続して CREATE DATABASE IF NOT EXISTS。
+// MH-API の cmd/migration にはない処理。ArgoCD の初回デプロイで、スキーマを事前に手で作らなくて済むようにする）。
+func setupDB(dsn string, create bool) (*sql.DB, error) {
+	if dsn == "" {
+		return nil, fmt.Errorf("DATABASE_URL is required")
+	}
+	cfg, err := mysql.ParseDSN(dsn)
+	if err != nil {
+		return nil, fmt.Errorf("invalid DATABASE_URL: %w", err)
+	}
+	if cfg.DBName == "" || !validIdent(cfg.DBName) {
+		return nil, fmt.Errorf("DATABASE_URL needs a valid database name (the admin schema), got %q", cfg.DBName)
+	}
+	cfg.ParseTime = true
+	if create {
+		server := cfg.Clone()
+		server.DBName = ""
+		root, err := sql.Open("mysql", server.FormatDSN())
+		if err != nil {
+			return nil, err
+		}
+		_, err = root.Exec("CREATE DATABASE IF NOT EXISTS `" + cfg.DBName + "` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci")
+		_ = root.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	return sql.Open("mysql", cfg.FormatDSN())
+}
+
+func validIdent(s string) bool {
+	if len(s) > 64 {
+		return false
+	}
+	for _, r := range s {
+		if r != '_' && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') {
+			return false
+		}
+	}
+	return true
+}
+
+func newMigration(out io.Writer, dir, name string) error {
 	if name == "" {
 		return fmt.Errorf("migration name is required")
 	}
@@ -100,6 +134,6 @@ func newMigration(dir, name string) error {
 	if err := os.WriteFile(path, []byte("-- +migrate Up\n\n\n-- +migrate Down\n\n"), 0o600); err != nil {
 		return fmt.Errorf("failed to create file: %w", err)
 	}
-	fmt.Printf("Created new migration: %s\n", path)
+	_, _ = fmt.Fprintf(out, "Created new migration: %s\n", path)
 	return nil
 }

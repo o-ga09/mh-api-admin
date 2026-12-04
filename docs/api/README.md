@@ -34,8 +34,7 @@ internal/audit      監査ログの記録
 internal/staging    ステージングの登録・承認・却下
 internal/media      素材の R2 署名付き URL（aws-sdk-go-v2 の S3 presign）とメタデータ
 migrations          管理画面専用スキーマのマイグレーション（sql-migrate 形式。cmd/migrate が embed して実行）と、権限付与の雛形（grants.sql.tmpl）
-cmd/migrate         マイグレーションの実行（-command up|down|status|new。ArgoCD PreSync の Job）
-internal/migrator   sql-migrate での実行（履歴は管理画面専用スキーマ内の admin_migrations）
+cmd/migrate         マイグレーションの実行（-command up|down|status|new。sql-migrate を直接呼ぶ。履歴（gorp_migrations）は管理画面専用スキーマ内。ArgoCD PreSync の Job）
 internal/testdb     テスト・ローカル用の MySQL（MH-API のテーブルは GORM の AutoMigrate。本番には実行しない）
 ```
 
@@ -81,4 +80,4 @@ TEST_MYSQL_ADDR=127.0.0.1:33306 TEST_MYSQL_ROOT_PASSWORD=root go test ./cmd/... 
 npm run lint && npm run build                       # route.go のビルドも含む
 ```
 
-MySQL を使うテストは、テストごとに使い捨てのスキーマとユーザーを作る。MH-API のテーブルは `internal/model` から作る GORM モデルへの `AutoMigrate`（MH-API の migration のコピーは持たない。制約は [internal/testdb/README.md](../../internal/testdb/README.md)）、管理画面専用スキーマは `migrations/*.sql` を `internal/migrator` で流し、Read / Write ユーザーで接続する。終了時に削除する。**本番には接続しない**（接続先は `TEST_MYSQL_ADDR` のみ）。`AutoMigrate` は本番に実行せず、`internal/testdb` に閉じている（`guard_test.go`）。
+MySQL を使うテストは、テストごとに使い捨てのスキーマとユーザーを作る。MH-API のテーブルは `internal/model` から作る GORM モデルへの `AutoMigrate`（MH-API の migration のコピーは持たない。制約は [internal/testdb/README.md](../../internal/testdb/README.md)）、管理画面専用スキーマは `migrations/*.sql` を cmd/migrate と同じ sql-migrate で流し、Read / Write ユーザーで接続する。終了時に削除する。**本番には接続しない**（接続先は `TEST_MYSQL_ADDR` のみ）。`AutoMigrate` は本番に実行せず、`internal/testdb` に閉じている（`guard_test.go`）。

@@ -1,5 +1,5 @@
 -- 素材（R2 のオブジェクト）のメタデータと、ステージングとの紐づけ（ADR-0005）。管理画面専用スキーマに置く。
--- sql-migrate 形式。テーブル名は非修飾（接続先の DB が管理画面専用スキーマ）。ALTER TABLE は再実行できないが、履歴（admin_migrations）で 1 回だけ実行される。
+-- sql-migrate 形式。テーブル名は非修飾（接続先の DB が管理画面専用スキーマ）。ALTER TABLE は再実行できないが、履歴（gorp_migrations）で 1 回だけ実行される。
 
 -- +migrate Up
 CREATE TABLE IF NOT EXISTS `media_asset` (

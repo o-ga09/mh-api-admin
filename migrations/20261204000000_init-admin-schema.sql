@@ -1,6 +1,6 @@
 -- 管理画面専用スキーマ（ステージング・監査）。MH-API 本体のスキーマ（MH-API の db/migrations の対象）には置かない。
 -- 形式・ツールは MH-API と同じ sql-migrate（-- +migrate Up / Down）。接続先の DB（DATABASE_URL の DB 名）が管理画面専用スキーマで、
--- DB 自体は cmd/migrate が CREATE DATABASE IF NOT EXISTS で用意する。履歴テーブルは同じスキーマ内の admin_migrations。
+-- DB 自体は cmd/migrate が CREATE DATABASE IF NOT EXISTS で用意する。履歴テーブルは MH-API 本体と同じ設定（sql-migrate の既定 gorp_migrations）で、接続先の管理画面専用スキーマ内に作られる。
 -- 実行は DDL 権限のあるユーザー（API の Read / Write ユーザーではない）。
 
 -- +migrate Up
