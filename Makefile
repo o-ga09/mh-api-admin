@@ -1,5 +1,3 @@
-# DATABASE_URL は管理画面専用スキーマへの接続（DDL 権限のあるユーザー）。MH-API 本体の DB ではない。
-#   例: DATABASE_URL='root:root@tcp(127.0.0.1:33306)/mh_admin_local?parseTime=true'
 GO ?= go
 
 .PHONY: test lint dev-db
