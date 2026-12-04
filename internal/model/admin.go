@@ -35,6 +35,7 @@ func (AuditLog) TableName() string { return "audit_log" }
 type StagingItem struct {
 	ID               uint64     `gorm:"column:id;primaryKey;autoIncrement"`
 	JobID            string     `gorm:"column:job_id"`
+	MediaID          *uint64    `gorm:"column:media_id"` // 抽出元の素材（media_asset.id）
 	Resource         string     `gorm:"column:resource"`
 	Operation        string     `gorm:"column:operation"` // create / update
 	TargetID         *uint64    `gorm:"column:target_id"` // update のとき対象行の id
@@ -69,3 +70,25 @@ type Record struct {
 	UpdatedAt *time.Time     `json:"updatedAt"`
 	DeletedAt *time.Time     `json:"deletedAt"`
 }
+
+// 素材の種別。R2 のキーの先頭ディレクトリ（images/ videos/）に対応する。
+const (
+	MediaImage = "image"
+	MediaVideo = "video"
+)
+
+// MediaAsset は R2 に置く素材 1 件のメタデータ。実体は R2（非公開バケット）にあり、DB はキーだけを持つ。
+// 署名付き URL を発行した時点で作る。実際にアップロードされたかは確認しない。
+type MediaAsset struct {
+	ID             uint64    `gorm:"column:id;primaryKey;autoIncrement"`
+	Kind           string    `gorm:"column:kind"`
+	ObjectKey      string    `gorm:"column:object_key"`
+	Filename       string    `gorm:"column:filename"` // 元のファイル名（表示用。キーには使わない）
+	ContentType    string    `gorm:"column:content_type"`
+	SizeBytes      int64     `gorm:"column:size_bytes"`
+	CreatedByEmail string    `gorm:"column:created_by_email"`
+	CreatedAt      time.Time `gorm:"column:created_at"`
+	UpdatedAt      time.Time `gorm:"column:updated_at"`
+}
+
+func (MediaAsset) TableName() string { return "media_asset" }

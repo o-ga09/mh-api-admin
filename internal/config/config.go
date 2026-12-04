@@ -34,10 +34,33 @@ type Auth struct {
 	MaxSkew       time.Duration
 }
 
+// R2 は素材（画像・動画）を置く Cloudflare R2 の設定（ADR-0005）。R2_ACCOUNT_ID などが 1 つも無ければ
+// 無効（Enabled が偽）で、素材の API は 503 を返す。一部だけ設定されている場合は設定エラー。
+type R2 struct {
+	AccountID       string
+	AccessKeyID     string
+	SecretAccessKey string
+	Bucket          string
+	UploadExpiry    time.Duration // アップロード（PUT）用の署名付き URL の有効期限
+	ViewExpiry      time.Duration // 閲覧（GET）用の署名付き URL の有効期限
+	MaxImageBytes   int64
+	MaxVideoBytes   int64
+}
+
+// Enabled は R2 の接続情報が揃っているか。
+func (r R2) Enabled() bool { return r.AccountID != "" }
+
+// Endpoint は R2 の S3 互換 API のエンドポイント。
+func (r R2) Endpoint() string { return "https://" + r.AccountID + ".r2.cloudflarestorage.com" }
+
 type Config struct {
 	DB   DB
 	Auth Auth
+	R2   R2
 }
+
+// maxPresignExpiry は SigV4 の署名付き URL の有効期限の上限（7 日）。
+const maxPresignExpiry = 7 * 24 * time.Hour
 
 // Load は環境変数から設定を作る。getenv を差し替えられるようにしてテスト可能にしている。
 func Load(getenv func(string) string) (Config, error) {
@@ -80,6 +103,19 @@ func Load(getenv func(string) string) (Config, error) {
 		return d
 	}
 
+	size := func(key string, def int64) int64 {
+		v := strings.TrimSpace(getenv(key))
+		if v == "" {
+			return def
+		}
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n <= 0 {
+			errs = append(errs, fmt.Errorf("%s must be a positive integer", key))
+			return def
+		}
+		return n
+	}
+
 	cfg := Config{
 		DB: DB{
 			Host:          need("DB_HOST"),
@@ -101,6 +137,27 @@ func Load(getenv func(string) string) (Config, error) {
 			AllowedSubs:   list(getenv("ALLOWED_SUBS")),
 			MaxSkew:       dur("AUTH_MAX_SKEW", 5*time.Minute),
 		},
+		R2: R2{
+			AccountID:       strings.TrimSpace(getenv("R2_ACCOUNT_ID")),
+			AccessKeyID:     strings.TrimSpace(getenv("R2_ACCESS_KEY_ID")),
+			SecretAccessKey: strings.TrimSpace(getenv("R2_SECRET_ACCESS_KEY")),
+			Bucket:          str("R2_BUCKET", "mh-api-admin-media"),
+			UploadExpiry:    dur("R2_UPLOAD_URL_TTL", 10*time.Minute),
+			ViewExpiry:      dur("R2_VIEW_URL_TTL", 5*time.Minute),
+			MaxImageBytes:   size("R2_MAX_IMAGE_BYTES", 20<<20),
+			MaxVideoBytes:   size("R2_MAX_VIDEO_BYTES", 1<<30),
+		},
+	}
+	if r2 := cfg.R2; r2.AccountID != "" || r2.AccessKeyID != "" || r2.SecretAccessKey != "" {
+		if r2.AccountID == "" || r2.AccessKeyID == "" || r2.SecretAccessKey == "" {
+			errs = append(errs, errors.New("R2_ACCOUNT_ID, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY must be set together"))
+		}
+		if r2.AccountID != "" && !validIdent(r2.AccountID) {
+			errs = append(errs, errors.New("R2_ACCOUNT_ID must match [A-Za-z0-9_]+"))
+		}
+	}
+	if cfg.R2.UploadExpiry > maxPresignExpiry || cfg.R2.ViewExpiry > maxPresignExpiry {
+		errs = append(errs, errors.New("R2_UPLOAD_URL_TTL and R2_VIEW_URL_TTL must be at most 168h"))
 	}
 	if cfg.DB.ReadUser != "" && cfg.DB.ReadUser == cfg.DB.WriteUser {
 		errs = append(errs, errors.New("DB_READ_USER and DB_WRITE_USER must differ"))

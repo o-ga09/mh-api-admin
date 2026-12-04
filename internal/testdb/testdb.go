@@ -98,8 +98,13 @@ func New(t testing.TB) *Env {
 		exec("USE `" + dbName + "`;\n" + up)
 	}
 
-	admin, _ := migrations.FS.ReadFile("admin_001_init.sql")
-	exec(strings.ReplaceAll(string(admin), "__ADMIN_DB__", adminName))
+	for _, n := range []string{"admin_001_init.sql", "admin_002_media.sql"} {
+		admin, err := migrations.FS.ReadFile(n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		exec(strings.ReplaceAll(string(admin), "__ADMIN_DB__", adminName))
+	}
 
 	grants, _ := migrations.FS.ReadFile("grants.sql")
 	g := strings.NewReplacer("__DB__", dbName, "__ADMIN_DB__", adminName,

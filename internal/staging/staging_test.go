@@ -215,3 +215,74 @@ func TestConcurrentApproveAppliesOnce(t *testing.T) {
 		t.Fatalf("approved %d times, rows=%d", ok, prodCount(env, "monster"))
 	}
 }
+
+func TestCreate(t *testing.T) {
+	s, _, env, ctx := setup(t)
+	s.Media = repository.Media{Table: env.Config.DB.AdminName + ".media_asset"}
+	asset := &model.MediaAsset{Kind: "image", ObjectKey: "images/2026/12/04/x.png", Filename: "x.png", ContentType: "image/png", SizeBytes: 10, CreatedByEmail: "owner@example.com"}
+	if err := s.Media.Create(env.Conns.Write, asset); err != nil {
+		t.Fatal(err)
+	}
+
+	it, err := s.Create(ctx, staging.CreateInput{
+		JobID: "job-1", Resource: "monster", MediaID: &asset.ID,
+		Extracted: []byte(`{"monster_id":"m1","name":"リオレウス"}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it.ID == 0 || it.Status != model.StagingPending || it.Operation != model.OpCreate || it.JobID != "job-1" ||
+		it.MediaID == nil || *it.MediaID != asset.ID || it.ValidationErrors != nil {
+		t.Fatalf("created: %+v", it)
+	}
+	if n := prodCount(env, "monster"); n != 0 {
+		t.Fatalf("create must not touch production: %d", n)
+	}
+
+	// 形式の誤りは拒否せず validation_errors に残す
+	it, err = s.Create(ctx, staging.CreateInput{JobID: "job-1", Resource: "monster", Extracted: []byte(`{"name":"x"}`)})
+	if err != nil || it.ValidationErrors == nil || it.MediaID != nil {
+		t.Fatalf("invalid payload: %+v %v", it, err)
+	}
+}
+
+func TestCreateRejects(t *testing.T) {
+	s, _, env, ctx := setup(t)
+	s.Media = repository.Media{Table: env.Config.DB.AdminName + ".media_asset"}
+	missing := uint64(999)
+	cases := map[string]struct {
+		in      staging.CreateInput
+		wantErr any // *service.ValidationError / *service.BadRequestError
+	}{
+		"no job":           {staging.CreateInput{Resource: "monster", Extracted: []byte(`{}`)}, &service.ValidationError{}},
+		"unknown media":    {staging.CreateInput{JobID: "j", Resource: "monster", MediaID: &missing, Extracted: []byte(`{}`)}, &service.ValidationError{}},
+		"unknown resource": {staging.CreateInput{JobID: "j", Resource: "nope", Extracted: []byte(`{}`)}, &service.BadRequestError{}},
+		"update no target": {staging.CreateInput{JobID: "j", Resource: "monster", Operation: "update", Extracted: []byte(`{}`)}, &service.BadRequestError{}},
+		"not an object":    {staging.CreateInput{JobID: "j", Resource: "monster", Extracted: []byte(`[1]`)}, &service.BadRequestError{}},
+		"null":             {staging.CreateInput{JobID: "j", Resource: "monster", Extracted: []byte(`null`)}, &service.BadRequestError{}},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := s.Create(ctx, tc.in)
+			var ve *service.ValidationError
+			var be *service.BadRequestError
+			switch tc.wantErr.(type) {
+			case *service.ValidationError:
+				if !errors.As(err, &ve) {
+					t.Fatalf("err = %v, want ValidationError", err)
+				}
+			default:
+				if !errors.As(err, &be) {
+					t.Fatalf("err = %v, want BadRequestError", err)
+				}
+			}
+		})
+	}
+	if _, err := s.Create(context.Background(), staging.CreateInput{JobID: "j", Resource: "monster", Extracted: []byte(`{}`)}); !errors.Is(err, service.ErrNoActor) {
+		t.Fatalf("without actor: %v", err)
+	}
+	items, total, _ := s.Repo.List(env.Conns.Read, repository.StagingQuery{})
+	if total != 0 || len(items) != 0 {
+		t.Fatalf("rejected requests must not be stored: %d", total)
+	}
+}

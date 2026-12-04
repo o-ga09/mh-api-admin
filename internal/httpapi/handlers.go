@@ -7,9 +7,11 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/o-ga09/mh-api-admin/internal/media"
 	"github.com/o-ga09/mh-api-admin/internal/model"
 	"github.com/o-ga09/mh-api-admin/internal/repository"
 	"github.com/o-ga09/mh-api-admin/internal/service"
+	"github.com/o-ga09/mh-api-admin/internal/staging"
 )
 
 // 各ハンドラは Echo の束縛（c.Bind）と検証（c.Validate）で入力を型付きの構造体にし、
@@ -171,6 +173,7 @@ func (s *Server) DeleteData(c *echo.Context) error {
 type stagingDTO struct {
 	ID               uint64          `json:"id"`
 	JobID            string          `json:"jobId"`
+	MediaID          *uint64         `json:"mediaId"`
 	Resource         string          `json:"resource"`
 	Operation        string          `json:"operation"`
 	TargetID         *uint64         `json:"targetId"`
@@ -196,7 +199,7 @@ func raw(s *string) json.RawMessage {
 func toStagingDTO(m model.StagingItem) stagingDTO {
 	ex := m.Extracted
 	return stagingDTO{
-		ID: m.ID, JobID: m.JobID, Resource: m.Resource, Operation: m.Operation, TargetID: m.TargetID,
+		ID: m.ID, JobID: m.JobID, MediaID: m.MediaID, Resource: m.Resource, Operation: m.Operation, TargetID: m.TargetID,
 		Extracted: raw(&ex), Corrected: raw(m.Corrected), Payload: json.RawMessage(m.Payload()),
 		ValidationErrors: raw(m.ValidationErrors), Status: m.Status, RejectReason: m.RejectReason,
 		ReviewedBy: m.ReviewedByEmail, ReviewedAt: m.ReviewedAt, AppliedID: m.AppliedID, CreatedAt: m.CreatedAt,
@@ -226,6 +229,30 @@ func (s *Server) ListStaging(c *echo.Context) error {
 		out.Items = append(out.Items, toStagingDTO(it))
 	}
 	return c.JSON(http.StatusOK, out)
+}
+
+type createStagingParams struct {
+	JobID     string          `json:"jobId" validate:"required,max=64"`
+	Resource  string          `json:"resource" validate:"required,max=64"`
+	Operation string          `json:"operation" validate:"omitempty,oneof=create update"`
+	TargetID  *uint64         `json:"targetId" validate:"omitempty,gt=0"`
+	MediaID   *uint64         `json:"mediaId" validate:"omitempty,gt=0"`
+	Extracted json.RawMessage `json:"extracted" validate:"required"`
+}
+
+// CreateStaging は抽出結果の候補を pending で登録する（承認されるまで本番には入らない）。
+func (s *Server) CreateStaging(c *echo.Context) error {
+	var p createStagingParams
+	if err := bind(c, &p); err != nil {
+		return err
+	}
+	it, err := s.Staging.Create(c.Request().Context(), staging.CreateInput{
+		JobID: p.JobID, Resource: p.Resource, Operation: p.Operation, TargetID: p.TargetID, MediaID: p.MediaID, Extracted: p.Extracted,
+	})
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusCreated, toStagingDTO(*it))
 }
 
 func (s *Server) GetStaging(c *echo.Context) error {
@@ -267,6 +294,59 @@ func (s *Server) RejectStaging(c *echo.Context) error {
 		return err
 	}
 	return c.JSON(http.StatusOK, toStagingDTO(*it))
+}
+
+// ---- 素材（R2 の署名付き URL）----
+
+type mediaDTO struct {
+	ID          uint64    `json:"id"`
+	Kind        string    `json:"kind"`
+	Key         string    `json:"key"`
+	Filename    string    `json:"filename"`
+	ContentType string    `json:"contentType"`
+	Size        int64     `json:"size"`
+	CreatedAt   time.Time `json:"createdAt"`
+}
+
+func toMediaDTO(a *model.MediaAsset) mediaDTO {
+	return mediaDTO{ID: a.ID, Kind: a.Kind, Key: a.ObjectKey, Filename: a.Filename, ContentType: a.ContentType, Size: a.SizeBytes, CreatedAt: a.CreatedAt}
+}
+
+type uploadURLParams struct {
+	Kind        string `json:"kind" validate:"required"`
+	Filename    string `json:"filename" validate:"required"`
+	ContentType string `json:"contentType" validate:"required"`
+	Size        int64  `json:"size" validate:"required,gt=0"`
+}
+
+// IssueUploadURL は素材の PUT 用の署名付き URL を発行し、メタデータを保存する。
+func (s *Server) IssueUploadURL(c *echo.Context) error {
+	var p uploadURLParams
+	if err := bind(c, &p); err != nil {
+		return err
+	}
+	up, err := s.Media.IssueUpload(c.Request().Context(), media.UploadRequest{
+		Kind: p.Kind, Filename: p.Filename, ContentType: p.ContentType, Size: p.Size,
+	})
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusCreated, map[string]any{
+		"media": toMediaDTO(up.Asset), "url": up.URL, "method": http.MethodPut, "headers": up.Headers, "expiresAt": up.ExpiresAt.UTC(),
+	})
+}
+
+// IssueViewURL は素材の GET 用の署名付き URL を発行する。
+func (s *Server) IssueViewURL(c *echo.Context) error {
+	var p IDParam
+	if err := bind(c, &p); err != nil {
+		return err
+	}
+	v, err := s.Media.IssueView(c.Request().Context(), p.ID)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, map[string]any{"media": toMediaDTO(v.Asset), "url": v.URL, "expiresAt": v.ExpiresAt.UTC()})
 }
 
 // ---- 監査ログ ----
