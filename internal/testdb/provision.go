@@ -1,0 +1,64 @@
+package testdb
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"strings"
+
+	"github.com/go-sql-driver/mysql"
+	gormmysql "gorm.io/driver/mysql"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+
+	"github.com/o-ga09/mh-api-admin/internal/migrator"
+	"github.com/o-ga09/mh-api-admin/migrations"
+)
+
+// Names は用意するスキーマとユーザー。DB はテスト用・ローカル用の名前（AutoMigrateMHAPI が検査する）。
+type Names struct {
+	DB, Admin                   string
+	ReadUser, WriteUser         string
+	ReadPassword, WritePassword string
+	Host                        string // ユーザーのホスト部（'%' など）
+}
+
+// Provision は、作成済みの MH-API 用 DB（n.DB）にテーブルを AutoMigrate し、管理画面専用スキーマを
+// 本番と同じマイグレーション（internal/migrator）で作り、Read / Write ユーザーに権限を付ける。
+// root は DDL・GRANT 権限のあるユーザーの設定。ローカル（テスト・開発）専用。
+func Provision(root *sql.DB, rootCfg *mysql.Config, n Names) error {
+	mhapiCfg := rootCfg.Clone()
+	mhapiCfg.DBName = n.DB
+	g, err := gorm.Open(gormmysql.Open(mhapiCfg.FormatDSN()), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	if err != nil {
+		return err
+	}
+	if sqlDB, err := g.DB(); err == nil {
+		defer func() { _ = sqlDB.Close() }()
+	}
+	if err := AutoMigrateMHAPI(g); err != nil {
+		return err
+	}
+
+	adminCfg := rootCfg.Clone()
+	adminCfg.DBName = n.Admin
+	if err := migrator.EnsureDatabase(context.Background(), adminCfg.FormatDSN()); err != nil {
+		return err
+	}
+	adminDB, err := sql.Open("mysql", adminCfg.FormatDSN())
+	if err != nil {
+		return err
+	}
+	defer func() { _ = adminDB.Close() }()
+	if _, err := migrator.New(adminDB).Up(context.Background()); err != nil {
+		return fmt.Errorf("testdb: admin migrations: %w", err)
+	}
+
+	grants := strings.NewReplacer("__DB__", n.DB, "__ADMIN_DB__", n.Admin,
+		"__READ_USER__", n.ReadUser, "__READ_PASSWORD__", n.ReadPassword,
+		"__WRITE_USER__", n.WriteUser, "__WRITE_PASSWORD__", n.WritePassword, "__HOST__", n.Host).Replace(migrations.GrantsTemplate)
+	if _, err := root.Exec(grants); err != nil { // root は MultiStatements 付きで開く
+		return fmt.Errorf("testdb: grants: %w", err)
+	}
+	return nil
+}

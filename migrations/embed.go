@@ -1,8 +1,18 @@
-// Package migrations は管理画面専用スキーマの DDL と、MySQL ユーザーの権限付与の雛形を持つ。
-// MH-API 本体のスキーマは MH-API の db/migrations が正で、ここには置かない。
+// Package migrations は管理画面専用スキーマのマイグレーション（sql-migrate 形式の *.sql）を埋め込む。
+// MH-API 本体のスキーマは MH-API の db/migrations が唯一の正で、ここには置かない。
+//
+// *.sql だけがマイグレーションとして実行される。grants.sql.tmpl は Read / Write ユーザーの権限付与の雛形で、
+// パスワードを含むためマイグレーションには入れず、管理者が手で実行する（docs/05-migrations.md）。
 package migrations
 
 import "embed"
 
+// FS は cmd/migrate が実行するマイグレーション（*.sql）。
+//
 //go:embed *.sql
 var FS embed.FS
+
+// GrantsTemplate は権限付与の雛形。プレースホルダは雛形の先頭のコメントを参照。
+//
+//go:embed grants.sql.tmpl
+var GrantsTemplate string

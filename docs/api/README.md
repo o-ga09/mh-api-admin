@@ -32,7 +32,10 @@ internal/repository GORM でのテーブル操作（接続は呼び出し側が�
 internal/service    検証 + トランザクション + 監査ログ（Echo に依存しない）
 internal/audit      監査ログの記録
 internal/staging    ステージングの承認・却下
-migrations          管理画面専用スキーマの DDL と、MySQL ユーザーの権限付与の雛形
+migrations          管理画面専用スキーマのマイグレーション（sql-migrate 形式。cmd/migrate が embed して実行）と、権限付与の雛形（grants.sql.tmpl）
+cmd/migrate         マイグレーションの実行（-command up|down|status|new。ArgoCD PreSync の Job）
+internal/migrator   sql-migrate での実行（履歴は管理画面専用スキーマ内の admin_migrations）
+internal/testdb     テスト・ローカル用の MySQL（MH-API のテーブルは GORM の AutoMigrate。本番には実行しない）
 ```
 
 ### ルーティングと Echo v5
@@ -52,7 +55,7 @@ migrations          管理画面専用スキーマの DDL と、MySQL ユーザ�
 
 ## 実行
 
-事前に MySQL 側で、管理画面専用スキーマの作成（`migrations/admin_001_init.sql`）と、Read / Write ユーザーの作成（`migrations/grants.sql`）が必要。どちらも `__ADMIN_DB__` などのプレースホルダを置き換えて、DDL 権限のあるユーザーで流す。API のユーザーには DDL 権限を与えない。
+事前に MySQL 側で、管理画面専用スキーマの作成（`./migrate -command up`。`DATABASE_URL` は DDL 権限のあるユーザーで、管理画面専用スキーマを指す）と、Read / Write ユーザーの作成（`migrations/grants.sql.tmpl` の値を置換して管理者が実行）が必要。API のユーザーには DDL 権限を与えない。本番では ArgoCD の PreSync の Job が `./migrate -command up` を実行する。手順は [04-migrations.md](../04-migrations.md)。
 
 
 Go 1.26 以上が PATH に必要（`next dev` / `next build` で使う。`next start` は不要）。Turbopack（既定）が必須。
@@ -68,13 +71,13 @@ npm run dev        # または npm run build && npm run start
 ルートには `node_modules/` があり、`app/` のディレクトリ名に `[id]` が含まれるため、`./...` は使わず、パッケージを明示する。
 
 ```sh
-go vet ./internal/... ./migrations/...
-go build ./internal/... ./migrations/...
-golangci-lint run ./internal/... ./migrations/...
-go test ./internal/... ./migrations/...   # MySQL を使うテストは TEST_MYSQL_ADDR がなければスキップ
+go vet ./cmd/... ./internal/... ./migrations/...
+go build ./cmd/... ./internal/... ./migrations/...
+golangci-lint run ./cmd/... ./internal/... ./migrations/...
+go test ./cmd/... ./internal/... ./migrations/...   # MySQL を使うテストは TEST_MYSQL_ADDR がなければスキップ
 docker compose up -d                                # mysql:8.0.28（localhost:33306）
-TEST_MYSQL_ADDR=127.0.0.1:33306 TEST_MYSQL_ROOT_PASSWORD=root go test ./internal/... ./migrations/...
+TEST_MYSQL_ADDR=127.0.0.1:33306 TEST_MYSQL_ROOT_PASSWORD=root go test ./cmd/... ./internal/... ./migrations/...
 npm run lint && npm run build                       # route.go のビルドも含む
 ```
 
-MySQL を使うテストは、テストごとに使い捨てのスキーマとユーザーを作り、MH-API の migration（`internal/testdb/mhapi/`。MH-API の `db/migrations` のコピー）と `migrations/*.sql` を流して、Read / Write ユーザーで接続する。終了時に削除する。**本番には接続しない**（接続先は `TEST_MYSQL_ADDR` のみ）。MH-API 側の migration が増えたら `internal/testdb/mhapi/` を更新する。
+MySQL を使うテストは、テストごとに使い捨てのスキーマとユーザーを作る。MH-API のテーブルは `internal/model` から作る GORM モデルへの `AutoMigrate`（MH-API の migration のコピーは持たない。制約は [internal/testdb/README.md](../../internal/testdb/README.md)）、管理画面専用スキーマは `migrations/*.sql` を `internal/migrator` で流し、Read / Write ユーザーで接続する。終了時に削除する。**本番には接続しない**（接続先は `TEST_MYSQL_ADDR` のみ）。`AutoMigrate` は本番に実行せず、`internal/testdb` に閉じている（`guard_test.go`）。
