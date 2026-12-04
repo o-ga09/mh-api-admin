@@ -18,6 +18,12 @@ node scripts/screenshots.mjs           # AUTH_SECRET と ALLOWED_SUBS=screenshot
 
 画面確認用に、各一覧・ダッシュボード・ヘルス等は `?state=loading|empty|error` で読み込み中・空・エラーの見た目を確認できる（モック専用。`lib/data/mock-state.ts` ごと実 API 差し替え時に削除）。
 
+## マイグレーション
+
+- MH-API 本体のスキーマは MH-API リポジトリが唯一の正。テストとローカル開発の DB は、このリポジトリのモデルに対する GORM の `AutoMigrate` で作る（`internal/testdb`。本番には実行しない）
+- 管理画面専用スキーマは `migrations/` で管理し、`cmd/migrate`（`-command up|down|status|new`）を ArgoCD の PreSync の Job で実行する。手順・GRANT の扱い・infra への追加は [docs/04-migrations.md](docs/04-migrations.md)、方針は [ADR-0007](docs/adr/0007-migration-policy.md)
+- ローカル: `docker compose up -d && make dev-db`（`mh_local` と `mh_admin_local` を作る）、`make test`
+
 ## 構成
 
 | パス | 内容 |

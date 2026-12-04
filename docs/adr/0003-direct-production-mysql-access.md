@@ -42,7 +42,7 @@ Chosen option: "本番 MySQL に Cloudflare Tunnel + Access サービストー�
 - Read 用: SELECT のみの MySQL ユーザー。通常はこちらだけで動き、一覧・詳細・ヘルスの疎通確認で使う
 - Write 用: 必要なテーブルへの INSERT / UPDATE（物理削除を行う場合のみ DELETE）の権限を持つ別の MySQL ユーザー。書き込み時（差分の確認後の確定操作）にだけ使う
 - 権限の分離は MySQL の `GRANT` で行う。管理画面専用のステージング用スキーマ（[ADR-0004](0004-vertex-ai-extraction-with-staging.md)）・監査テーブルへの書き込みも、Write 用ユーザーに権限を与えて行う
-- DDL 権限は持たせない（スキーマ変更は MH-API 側のマイグレーション）
+- DDL 権限は持たせない（Read / Write のユーザーには）。MH-API 本体のスキーマ変更は MH-API 側のマイグレーション。管理画面専用スキーマのマイグレーションは、別のユーザー（DDL 権限あり）が ArgoCD の PreSync の Job で実行する（[ADR-0007](0007-migration-policy.md)）
 - 書き込みはトランザクションにまとめ、論理削除（`deleted_at`）を基本とする
 - DB クライアントは Go + GORM（[ADR-0006](0006-db-access-via-go-gorm-functions.md)）。MySQL ドライバを使う
 - 入力のバリデーションは管理画面側（Go の関数）に持ち、MH-API 本体は変更しない。本体と食い違う場合は、管理画面側を本体に合わせる。スキーマの正は MH-API 側のまま

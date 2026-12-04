@@ -1,9 +1,10 @@
--- 管理画面専用スキーマ（ステージング・監査）。MH-API 本体のスキーマ（db/migrations の対象）には置かない。
--- スキーマ名は ADMIN_DB_NAME に合わせる。実行は DDL 権限のあるユーザー（API の Read / Write ユーザーではない）。
--- 使い方: sed 's/__ADMIN_DB__/mh_admin/g' admin_001_init.sql | mysql -u <ddl-user> -p
-CREATE DATABASE IF NOT EXISTS `__ADMIN_DB__` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+-- 管理画面専用スキーマ（ステージング・監査）。MH-API 本体のスキーマ（MH-API の db/migrations の対象）には置かない。
+-- 形式・ツールは MH-API と同じ sql-migrate（-- +migrate Up / Down）。接続先の DB（DATABASE_URL の DB 名）が管理画面専用スキーマで、
+-- DB 自体は cmd/migrate が CREATE DATABASE IF NOT EXISTS で用意する。履歴テーブルは MH-API 本体と同じ設定（sql-migrate の既定 gorp_migrations）で、接続先の管理画面専用スキーマ内に作られる。
+-- 実行は DDL 権限のあるユーザー（API の Read / Write ユーザーではない）。
 
-CREATE TABLE IF NOT EXISTS `__ADMIN_DB__`.`audit_log` (
+-- +migrate Up
+CREATE TABLE IF NOT EXISTS `audit_log` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
   `at` datetime(3) NOT NULL,
   `actor_sub` varchar(255) NOT NULL,
@@ -17,7 +18,7 @@ CREATE TABLE IF NOT EXISTS `__ADMIN_DB__`.`audit_log` (
   KEY `idx_audit_log_table` (`table_name`, `primary_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS `__ADMIN_DB__`.`staging_item` (
+CREATE TABLE IF NOT EXISTS `staging_item` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
   `job_id` varchar(64) NOT NULL DEFAULT '',
   `resource` varchar(64) NOT NULL,
@@ -38,3 +39,7 @@ CREATE TABLE IF NOT EXISTS `__ADMIN_DB__`.`staging_item` (
   KEY `idx_staging_item_status` (`status`, `created_at`),
   KEY `idx_staging_item_job` (`job_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- +migrate Down
+DROP TABLE IF EXISTS `staging_item`;
+DROP TABLE IF EXISTS `audit_log`;

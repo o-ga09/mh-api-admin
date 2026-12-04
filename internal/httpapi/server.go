@@ -1,12 +1,13 @@
 // Package httpapi は管理画面 API のハンドラの実体。
 //
-// ルーティングは Next.js のファイルルーティング（app/api/admin/**/route.go）に任せる。
-// route.go は Server.Handle で、ハンドラに共通のミドルウェア（Echo v5 の MiddlewareFunc）を適用して公開するだけの薄い橋渡し。
+// ルーティングは Echo v5 のルーターで行う（Server.Handler）。Next.js 側は app/api/admin/[...path]/route.go の 1 つのキャッチオールだけで、
+// Vercel の Function 数（Hobby は 12 まで）を増やさない。共通のミドルウェア（Echo v5 の MiddlewareFunc）は Handler が全ルートに適用する。
 package httpapi
 
 import (
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/labstack/echo/v5"
 
@@ -55,6 +56,25 @@ func (s *Server) Handle(fn echo.HandlerFunc, params ...string) http.HandlerFunc 
 	return s.adapter.Handle(fn, params...)
 }
 
+// Handler は全エンドポイントを Echo v5 のルーターで振り分ける http.Handler（共通のミドルウェア適用済み）。
+// app/api/admin/[...path]/route.go の 1 つのキャッチオールがこれを呼ぶ。
+// 動的セグメントは Echo のパスパラメータ（c.Param）として読める。
+func (s *Server) Handler() http.Handler {
+	if s.initErr != nil {
+		return s.adapter.Fail(s.initErr)
+	}
+	var routes []handler.Route
+	for _, rt := range s.Routes() {
+		routes = append(routes, handler.Route{Method: rt.Method, Path: BasePath + echoPath(rt.Path), Handler: rt.Handler})
+	}
+	return s.adapter.Router(routes)
+}
+
+// echoPath は net/http のパターン（/data/{type}）を Echo のパターン（/data/:type）にする。
+func echoPath(p string) string {
+	return strings.NewReplacer("{", ":", "}", "").Replace(p)
+}
+
 // Route は 1 つのエンドポイント。Path は BasePath からの相対（net/http のパターン形式）。
 type Route struct {
 	Method  string
@@ -63,7 +83,7 @@ type Route struct {
 	Params  []string // Path の動的セグメント名（出現順）
 }
 
-// Routes は全エンドポイントの表。route.go の配置の検査（テスト）と、テストでの ServeMux への登録に使う。
+// Routes は全エンドポイントの表。Handler（Echo v5 のルーター）への登録と、route.go の検査（テスト）に使う。
 func (s *Server) Routes() []Route {
 	return []Route{
 		{"GET", "/health", s.Health, nil},
