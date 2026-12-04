@@ -33,8 +33,7 @@ internal/service    検証 + トランザクション + 監査ログ（Echo に�
 internal/audit      監査ログの記録
 internal/staging    ステージングの登録・承認・却下
 internal/media      素材の R2 署名付き URL（aws-sdk-go-v2 の S3 presign）とメタデータ
-migrations          管理画面専用スキーマのマイグレーション（sql-migrate 形式。cmd/migrate が embed して実行）と、権限付与の雛形（grants.sql.tmpl）
-cmd/migrate         マイグレーションの実行（-command up|down|status|new。sql-migrate を直接呼ぶ。ローカル・テスト用。本番のテーブルは MH-API リポジトリで管理）
+migrations          管理画面専用スキーマのマイグレーション（sql-migrate 形式。embed して internal/testdb が流す。本番は MH-API の PR へ移す）と、権限付与の雛形（grants.sql.tmpl）
 internal/testdb     テスト・ローカル用の MySQL（MH-API のテーブルは GORM の AutoMigrate。本番には実行しない）
 ```
 
@@ -55,7 +54,7 @@ internal/testdb     テスト・ローカル用の MySQL（MH-API のテーブ�
 
 ## 実行
 
-事前に MySQL 側で、管理画面専用のテーブルの作成（本番は MH-API リポジトリの PR で追加する。ローカルは `./migrate -command up`）と、Read / Write ユーザーの作成（`migrations/grants.sql.tmpl` の値を置換して管理者が実行）が必要。API のユーザーには DDL 権限を与えない。本番のテーブルは MH-API 側のマイグレーションで作る。GRANT の手順は [04-migrations.md](../04-migrations.md)。
+事前に MySQL 側で、管理画面専用のテーブルの作成（本番は MH-API リポジトリの PR で追加する。ローカルは `make dev-db`）と、Read / Write ユーザーの作成（`migrations/grants.sql.tmpl` の値を置換して管理者が実行）が必要。API のユーザーには DDL 権限を与えない。本番のテーブルは MH-API 側のマイグレーションで作る。GRANT の手順は [04-migrations.md](../04-migrations.md)。
 
 
 Go 1.26 以上が PATH に必要（`next dev` / `next build` で使う。`next start` は不要）。Turbopack（既定）が必須。

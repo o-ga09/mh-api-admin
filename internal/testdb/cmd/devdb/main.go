@@ -1,5 +1,5 @@
 // Command devdb はローカル開発用の MySQL（docker compose の mysql:8.0.28）に、MH-API のテーブル
-// （GORM の AutoMigrate）と管理画面専用スキーマ（cmd/migrate と同じマイグレーション）、Read / Write ユーザーを作る。
+// （GORM の AutoMigrate）と管理画面専用スキーマ（sql-migrate）、Read / Write ユーザーを作る。
 //
 // ローカル専用: 接続先が loopback でなければ拒否し、DB 名は mh_local* に固定する（AutoMigrate は本番に実行しない）。
 //

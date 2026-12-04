@@ -11,7 +11,7 @@ import (
 	migrate "github.com/rubenv/sql-migrate"
 )
 
-// FS は cmd/migrate が実行するマイグレーション（*.sql）。
+// FS は internal/testdb が流すマイグレーション（*.sql）。
 //
 //go:embed *.sql
 var FS embed.FS

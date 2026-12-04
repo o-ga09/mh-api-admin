@@ -1,6 +1,6 @@
 # ローカル開発・テスト用の MySQL（本番の infra と同じ mysql:8.0.28）。本番には接続しない。
 #   docker compose up -d
-#   make dev-db   # ローカル用 DB（MH-API のテーブルは AutoMigrate、管理画面専用スキーマは cmd/migrate と同じ仕組み）を作る
+#   make dev-db   # ローカル用 DB（MH-API のテーブルは AutoMigrate、管理画面専用スキーマは sql-migrate）を作る
 #   TEST_MYSQL_ADDR=127.0.0.1:33306 TEST_MYSQL_ROOT_PASSWORD=root go test ./...   # または make test
 services:
   mysql:

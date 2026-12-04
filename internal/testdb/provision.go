@@ -23,7 +23,7 @@ type Names struct {
 }
 
 // Provision は、作成済みの MH-API 用 DB（n.DB）にテーブルを AutoMigrate し、管理画面専用スキーマを
-// 本番と同じマイグレーション（cmd/migrate と同じ sql-migrate）で作り、Read / Write ユーザーに権限を付ける。
+// sql-migrateで作り、Read / Write ユーザーに権限を付ける。
 // root は DDL・GRANT 権限のあるユーザーの設定。ローカル（テスト・開発）専用。
 func Provision(root *sql.DB, rootCfg *mysql.Config, n Names) error {
 	mhapiCfg := rootCfg.Clone()
@@ -39,7 +39,7 @@ func Provision(root *sql.DB, rootCfg *mysql.Config, n Names) error {
 		return err
 	}
 
-	// 管理画面専用スキーマ: cmd/migrate と同じ sql-migrate（履歴テーブルも同じ設定）。
+	// 管理画面専用スキーマ: sql-migrate。
 	if _, err := root.Exec("CREATE DATABASE IF NOT EXISTS `" + n.Admin + "` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"); err != nil {
 		return err
 	}

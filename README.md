@@ -21,7 +21,7 @@ node scripts/screenshots.mjs           # AUTH_SECRET と ALLOWED_SUBS=screenshot
 ## マイグレーション
 
 - MH-API 本体のスキーマは MH-API リポジトリが唯一の正。テストとローカル開発の DB は、このリポジトリのモデルに対する GORM の `AutoMigrate` で作る（`internal/testdb`。本番には実行しない）
-- **本番のテーブルは MH-API リポジトリの PR で管理する**（このリポジトリにはマイグレーション用のコンテナ・Job はない）。`migrations/` と `cmd/migrate` はローカル・テスト用。GRANT の扱いは [docs/04-migrations.md](docs/04-migrations.md)、方針は [ADR-0007](docs/adr/0007-migration-policy.md)
+- **本番のテーブルは MH-API リポジトリの PR で管理する**（このリポジトリにはマイグレーション用のコンテナ・Job はない）。`migrations/` はローカル・テスト用（実行コマンドは持たない）。GRANT の扱いは [docs/04-migrations.md](docs/04-migrations.md)、方針は [ADR-0007](docs/adr/0007-migration-policy.md)
 - ローカル: `docker compose up -d && make dev-db`（`mh_local` と `mh_admin_local` を作る）、`make test`
 
 ## 構成
