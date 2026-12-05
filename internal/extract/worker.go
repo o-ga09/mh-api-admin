@@ -2,6 +2,7 @@ package extract
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -228,6 +229,55 @@ type runResult struct {
 	usage Usage
 }
 
+// extract は Extractor を呼ぶ。StreamExtractor なら、出力を受け取るたびに確定した項目をジョブへ保存する
+// （登録フォームがそれを読んで欄を埋める）。再試行の前の途中状態は、呼び出しの前に消す。
+func (w *Worker) extract(ctx context.Context, jobID uint64, in Input) (*Output, error) {
+	se, ok := w.Svc.Extractor.(StreamExtractor)
+	if !ok {
+		return w.Svc.Extractor.Extract(ctx, in)
+	}
+	save := w.progressSaver(ctx, jobID)
+	save("", true)
+	out, err := se.ExtractStream(ctx, in, func(text string) { save(text, false) })
+	if err == nil {
+		save(out.Text, true)
+	}
+	return out, err
+}
+
+// progressSaver は途中の出力から確定した項目を読み、Opts.ProgressEvery 以上の間隔を空けてジョブへ保存する関数を返す。
+// force なら間隔を無視する。前回と同じ内容は書かない。保存の失敗は抽出を止めずにログだけ残す。
+func (w *Worker) progressSaver(ctx context.Context, jobID uint64) func(text string, force bool) {
+	var (
+		last     time.Time
+		lastJSON string
+	)
+	return func(text string, force bool) {
+		now := w.now()
+		if !force && w.Opts.ProgressEvery > 0 && now.Sub(last) < w.Opts.ProgressEvery {
+			return
+		}
+		cands := ParsePartial(text)
+		partial := ""
+		if len(cands) > 0 {
+			b, err := json.Marshal(cands)
+			if err != nil {
+				return
+			}
+			partial = string(b)
+		}
+		sec := LastSec(cands)
+		if partial == lastJSON && !force {
+			return
+		}
+		lastJSON = partial
+		last = now
+		if err := w.Svc.Jobs.Progress(w.Svc.Conns.Write.WithContext(ctx), jobID, sec, partial, now); err != nil && ctx.Err() == nil {
+			w.Log.Warn("extract: save progress failed", slog.Uint64("job", jobID), slog.Any("err", err))
+		}
+	}
+}
+
 // attempt は 1 回の抽出（素材の取得 → Vertex AI → 検証 → 候補の登録とジョブの完了）。成功なら failure は nil。
 func (w *Worker) attempt(ctx context.Context, job *model.ExtractionJob) (*runResult, *Failure) {
 	res, ok := model.Lookup(job.Resource)
@@ -258,10 +308,15 @@ func (w *Worker) attempt(ctx context.Context, job *model.ExtractionJob) (*runRes
 	if job.Note != nil {
 		note = *job.Note
 	}
-	o, err := w.Svc.Extractor.Extract(ctx, Input{
+	req := Input{
 		Instruction: Instruction(res), Prompt: Prompt(res, note), Schema: SchemaFor(res),
 		Media: Media{Kind: asset.Kind, ContentType: asset.ContentType, Data: data},
-	})
+	}
+	if asset.Kind == model.MediaVideo {
+		req.Instruction += TimestampInstruction
+		req.Schema = WithTimestamp(req.Schema)
+	}
+	o, err := w.extract(ctx, job.ID, req)
 	if err != nil {
 		var f *Failure
 		if errors.As(err, &f) {

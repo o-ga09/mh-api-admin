@@ -31,6 +31,9 @@ CREATE TABLE extraction_job (
   candidates      INT NOT NULL DEFAULT 0,                  -- 登録した候補（staging_item）の数
   input_tokens    BIGINT NULL,
   output_tokens   BIGINT NULL,
+  progress_sec    DOUBLE NULL,                             -- ストリーミング抽出: 動画内で最後に読み取った位置（秒）。MH-API PR #353 で追加
+  partial_result  JSON NULL,                               -- 同: 確定済みの項目・候補。抽出中だけ書き、完了後は staging_item が正
+  progress_at     DATETIME(3) NULL,                        -- 同: 上の 2 つを最後に更新した時刻（SSE の差分検知）
   heartbeat_at    DATETIME(3) NULL,                        -- 抽出中の生存の記録。途絶えたジョブは待機に戻す
   started_at      DATETIME(3) NULL,
   finished_at     DATETIME(3) NULL,

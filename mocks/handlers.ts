@@ -8,6 +8,8 @@ import { AUDIT, JOBS, MEDIA, STAGING, getTableRows } from "./db.ts";
 
 /** 既定のベース（ブラウザと同じオリジンの /api/proxy）。node のテストでは絶対 URL のベースを渡す */
 export const DEFAULT_MOCK_BASE = "*/api/proxy";
+/** SSE のモックが、項目を 1 つ流す間隔（ミリ秒） */
+export const MOCK_STREAM_DELAY_MS = 300;
 export const MOCK_OPERATOR = "owner@example.com";
 /** アップロード用の署名付き URL のホスト（実在しない。ブラウザからの PUT も MSW が受ける） */
 export const MOCK_UPLOAD_ORIGIN = "https://r2.mock.invalid";
@@ -87,7 +89,7 @@ function sampleCandidate(def: { key: TableKey; label: string; fields: readonly F
 const isValues = (v: unknown): v is Record<string, FieldValue> =>
   typeof v === "object" && v !== null && !Array.isArray(v) && Object.values(v).every((x) => x === null || typeof x === "string" || typeof x === "number");
 
-export function createHandlers(store: MockStore = createMockStore(), base: string = DEFAULT_MOCK_BASE): HttpHandler[] {
+export function createHandlers(store: MockStore = createMockStore(), base: string = DEFAULT_MOCK_BASE, opts: { streamDelayMs?: number } = {}): HttpHandler[] {
   const now = () => new Date().toISOString();
   const id = () => ++store.nextId;
   const url = (path: string) => `${base}${path}`;
@@ -331,6 +333,46 @@ export function createHandlers(store: MockStore = createMockStore(), base: strin
       if (!job) return notFound();
       advance(job);
       return HttpResponse.json(jobView(job));
+    }),
+    // 抽出の途中状態（SSE）。本物のワーカーの代わりに、候補の項目を 1 つずつ流し、最後にジョブを完了（または失敗）させる。
+    // MSW の sse() は EventSource が要る（node のテストにはない）ので、text/event-stream のストリームを普通の応答として返す
+    http.get(url("/extraction/jobs/:id/events"), ({ params }) => {
+      const job = store.jobs.find((j) => j.id === Number(params.id));
+      if (!job) return notFound();
+      const enc = new TextEncoder();
+      const stream = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          const send = (event: string, data: unknown) => controller.enqueue(enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+          const snapshot = (j: ExtractionJob, candidates: unknown[], progressSec: number | null) => ({
+            status: j.status === "registered" || j.status === "rejected" ? "extracted" : j.status, attempts: j.attempts, progressSec, candidates, total: j.candidates, failureReason: j.failureReason,
+          });
+          if (!store.simulated.has(job.id)) {
+            send(job.status === "failed" ? "failed" : job.status === "uploaded" || job.status === "extracting" ? "progress" : "done", snapshot(job, [], null));
+            controller.close();
+            return;
+          }
+          advance(job); // 待機 → 抽出中
+          const def = getTableDef(job.resource)!;
+          const cands = [sampleCandidate(def, 1, false), sampleCandidate(def, 2, false)];
+          const shown: { fields: Record<string, FieldValue>; closed: boolean; sec: number }[] = [];
+          for (const [ci, cand] of cands.entries()) {
+            shown.push({ fields: {}, closed: false, sec: ci * 6.4 + 1.2 });
+            send("progress", snapshot(job, structuredClone(shown), null));
+            for (const f of def.fields) {
+              if (cand[f.key] === undefined) continue;
+              await new Promise((r) => setTimeout(r, opts.streamDelayMs ?? MOCK_STREAM_DELAY_MS));
+              shown[ci]!.fields[f.key] = cand[f.key]!;
+              send("progress", snapshot(job, structuredClone(shown), shown[ci]!.sec));
+            }
+            shown[ci]!.closed = true;
+            if (ci === 0 && store.simulated.get(job.id)?.fail) break; // 失敗するジョブは、1 件目の途中で止まる
+          }
+          advance(job); // 抽出中 → 抽出済み（または失敗）
+          send(job.status === "failed" ? "failed" : "done", snapshot(job, [], null));
+          controller.close();
+        },
+      });
+      return new HttpResponse(stream, { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-store" } });
     }),
     http.post(url("/extraction/jobs/:id/retry"), ({ params }) => {
       const job = store.jobs.find((j) => j.id === Number(params.id));

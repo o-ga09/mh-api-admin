@@ -97,9 +97,23 @@ func (j Jobs) Claim(db *gorm.DB, id uint64, now time.Time) (bool, error) {
 		"heartbeat_at":   now,
 		"failure_reason": nil,
 		"finished_at":    nil,
+		"progress_sec":   nil,
+		"partial_result": nil,
+		"progress_at":    now,
 		"updated_at":     now,
 	})
 	return res.RowsAffected == 1, res.Error
+}
+
+// Progress は抽出中のジョブの途中状態（動画内の位置と、確定済みの候補の JSON）を保存する。
+// 抽出中でなければ（回収された・完了したなど）何もしない。partial が空なら項目はまだ無い。
+func (j Jobs) Progress(db *gorm.DB, id uint64, sec *float64, partial string, now time.Time) error {
+	var p any
+	if partial != "" {
+		p = partial
+	}
+	return db.Table(j.Table).Where("id = ? AND status = ?", id, model.JobExtracting).
+		Updates(map[string]any{"progress_sec": sec, "partial_result": p, "progress_at": now}).Error
 }
 
 // Heartbeat は抽出中のジョブの生存を記録する。
@@ -128,6 +142,7 @@ func (j Jobs) Complete(tx *gorm.DB, id uint64, candidates int, in, out *int64, n
 	res := tx.Table(j.Table).Where("id = ? AND status = ?", id, model.JobExtracting).Updates(map[string]any{
 		"status": model.JobExtracted, "candidates": candidates, "input_tokens": in, "output_tokens": out,
 		"failure_reason": nil, "heartbeat_at": nil, "finished_at": now, "updated_at": now,
+		"partial_result": nil, "progress_at": now,
 	})
 	return res.RowsAffected == 1, res.Error
 }

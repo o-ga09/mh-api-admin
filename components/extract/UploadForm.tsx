@@ -8,6 +8,7 @@ import { FileDropzone } from "@/components/ui/FileDropzone";
 import { Field, Input, Select, Textarea } from "@/components/ui/Form";
 import { Notice } from "@/components/ui/States";
 import { userErrorText } from "@/lib/api/errors";
+import { putToR2 } from "@/lib/api/r2";
 import { userError } from "@/lib/queries/error";
 import { useCreateJob } from "@/lib/queries/jobs";
 import { useIssueUploadUrl } from "@/lib/queries/media";
@@ -16,16 +17,6 @@ import { Cluster, Stack, Text } from "@/components/ui/Layout";
 
 type Uploaded = { name: string; ok: true; mediaId: number; key: string } | { name: string; ok: false; message: string };
 type Started = { name: string; ok: true; jobId: number } | { name: string; ok: false; message: string };
-
-/** ファイル本体はブラウザから R2 の署名付き URL へ直接 PUT する（サーバーが発行した URL とヘッダーをそのまま使う） */
-async function putToR2(file: File, url: string, headers: Record<string, string>): Promise<string | null> {
-  try {
-    const res = await fetch(url, { method: "PUT", headers, body: file });
-    return res.ok ? null : `R2 が ${res.status} を返しました`;
-  } catch {
-    return "R2 に接続できませんでした（ネットワーク、または R2 の CORS 設定を確認してください）";
-  }
-}
 
 export function UploadForm({ tables }: { tables: { key: string; label: string }[] }) {
   const [files, setFiles] = useState<File[]>([]);

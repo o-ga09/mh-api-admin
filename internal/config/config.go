@@ -87,6 +87,7 @@ type Extract struct {
 	RetryBackoff   time.Duration // 試行の間隔の基準（試行ごとに倍にする）
 	HeartbeatEvery time.Duration // 抽出中のジョブの生存を記録する間隔
 	StaleAfter     time.Duration // この時間 heartbeat が途絶えた抽出中のジョブを待機に戻す
+	ProgressEvery  time.Duration // ストリーミング抽出の途中状態を DB へ保存する最小の間隔（0 なら出力が届くたび）
 }
 
 type Config struct {
@@ -213,6 +214,7 @@ func Load(getenv func(string) string) (Config, error) {
 			RetryBackoff:   dur("EXTRACT_RETRY_BACKOFF", 5*time.Second),
 			HeartbeatEvery: dur("EXTRACT_HEARTBEAT_INTERVAL", 30*time.Second),
 			StaleAfter:     dur("EXTRACT_STALE_AFTER", 2*time.Minute),
+			ProgressEvery:  dur("EXTRACT_PROGRESS_INTERVAL", 300*time.Millisecond),
 		},
 	}
 	if u, err := url.Parse(cfg.Health.APIURL); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {

@@ -13,6 +13,7 @@ export async function forwardToAdminApi(req: Request, segments: string[]): Promi
     headers: req.headers,
     segments,
     search: new URL(req.url).search,
+    signal: req.signal,
     body: req.method === "GET" || req.method === "HEAD" ? null : await req.arrayBuffer(),
   });
 }

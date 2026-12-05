@@ -7,6 +7,7 @@ package httpapi
 import (
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/labstack/echo/v5"
 
@@ -29,8 +30,10 @@ type Server struct {
 	Media   *media.Service
 	Checks  *health.Service  // GET /health。app.Build が設定する
 	Extract *extract.Service // 抽出ジョブ。app.Build が設定する
-	adapter *handler.Adapter
-	initErr error // 設定の読み込みに失敗したとき。全リクエストを 500 にする
+	// EventInterval は抽出ジョブの SSE がジョブ行を読み直す間隔。0 なら既定値（テストで短くする）。
+	EventInterval time.Duration
+	adapter       *handler.Adapter
+	initErr       error // 設定の読み込みに失敗したとき。全リクエストを 500 にする
 }
 
 // NewServer はハンドラの集合を作る。共通のミドルウェアスタックは middleware.Standard。
@@ -100,6 +103,7 @@ func (s *Server) Routes() []Route {
 		{"GET", "/extraction/jobs", s.ListExtractionJobs, nil},
 		{"POST", "/extraction/jobs", s.CreateExtractionJob, nil},
 		{"GET", "/extraction/jobs/{id}", s.GetExtractionJob, []string{"id"}},
+		{"GET", "/extraction/jobs/{id}/events", s.StreamExtractionJob, []string{"id"}},
 		{"POST", "/extraction/jobs/{id}/retry", s.RetryExtractionJob, []string{"id"}},
 		{"GET", "/audit", s.ListAudit, nil},
 	}

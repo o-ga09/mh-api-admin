@@ -163,3 +163,51 @@ func TestThinkingLevel(t *testing.T) {
 		}
 	}
 }
+
+func TestVertexExtractStream_ForwardsAccumulatedText(t *testing.T) {
+	var path, query string
+	v := newVertexAgainst(t, func(w http.ResponseWriter, r *http.Request) {
+		path, query = r.URL.Path, r.URL.RawQuery
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, chunk := range []string{
+			`{"candidates":[{"content":{"role":"model","parts":[{"text":"{\"candidates\":[{\"name\":\"リ"}]}}]}`,
+			`{"candidates":[{"content":{"role":"model","parts":[{"text":"オ\"}]}"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":5}}`,
+		} {
+			_, _ = io.WriteString(w, "data: "+chunk+"\n\n")
+			w.(http.Flusher).Flush()
+		}
+	})
+	res, _ := model.Lookup("monster")
+	var seen []string
+	out, err := v.ExtractStream(t.Context(), Input{
+		Instruction: Instruction(res), Prompt: Prompt(res, ""), Schema: SchemaFor(res),
+		Media: Media{Kind: model.MediaVideo, ContentType: "video/mp4", Data: []byte("v")},
+	}, func(text string) { seen = append(seen, text) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(path, ":streamGenerateContent") || !strings.Contains(query, "alt=sse") {
+		t.Errorf("path = %s?%s", path, query)
+	}
+	// 届くたびに累積の全文が渡り、最後の全文が Output になる
+	if len(seen) != 2 || !strings.HasPrefix(seen[1], seen[0]) || out.Text != seen[1] {
+		t.Fatalf("seen = %q, out = %q", seen, out.Text)
+	}
+	if ParsePartial(out.Text)[0].Fields["name"] != "リオ" || out.Usage.InputTokens != 10 || out.Usage.OutputTokens != 5 {
+		t.Errorf("output: %+v", out)
+	}
+}
+
+func TestVertexExtractStream_MapsErrors(t *testing.T) {
+	v := newVertexAgainst(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(429)
+		_, _ = io.WriteString(w, `{"error":{"code":429,"message":"quota","status":"RESOURCE_EXHAUSTED"}}`)
+	})
+	res, _ := model.Lookup("monster")
+	_, err := v.ExtractStream(t.Context(), Input{Schema: SchemaFor(res), Media: Media{ContentType: "image/png", Data: []byte("x")}}, nil)
+	var f *Failure
+	if !errors.As(err, &f) || !f.Retryable {
+		t.Fatalf("err = %v, want a retryable Failure", err)
+	}
+}
