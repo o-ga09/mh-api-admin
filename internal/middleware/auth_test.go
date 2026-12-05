@@ -87,18 +87,74 @@ func TestAuthenticate(t *testing.T) {
 		}
 	})
 	t.Run("expired and future timestamps", func(t *testing.T) {
-		for _, d := range []time.Duration{-2 * time.Minute, 2 * time.Minute} {
+		for _, d := range []time.Duration{-2 * time.Minute, 2 * time.Minute, -time.Minute - time.Second, time.Minute + time.Second} {
 			r := signed(now.Add(d), "sub-owner", "owner@example.com", "GET", "/x")
 			if got := statusOf(t, func() error { _, e := a.Authenticate(r); return e }()); got != 401 {
 				t.Fatalf("skew %v: status = %d", d, got)
 			}
 		}
 	})
-	t.Run("wrong secret", func(t *testing.T) {
+	t.Run("timestamps within max skew boundary are accepted", func(t *testing.T) {
+		for _, d := range []time.Duration{-time.Minute, time.Minute} {
+			r := signed(now.Add(d), "sub-owner", "owner@example.com", "GET", "/x")
+			if _, err := a.Authenticate(r); err != nil {
+				t.Fatalf("skew %v should succeed: %v", d, err)
+			}
+		}
+	})
+	t.Run("invalid timestamp format is 401", func(t *testing.T) {
+		for _, bad := range []string{"not-a-number", "12.34", "99999999999999999999999"} {
+			r := signed(now, "sub-owner", "owner@example.com", "GET", "/x")
+			r.Header.Set(HeaderTimestamp, bad)
+			if got := statusOf(t, func() error { _, e := a.Authenticate(r); return e }()); got != 401 {
+				t.Fatalf("timestamp %q: status = %d, want 401", bad, got)
+			}
+		}
+	})
+	t.Run("signature mismatch cases are 401", func(t *testing.T) {
+		cases := []struct {
+			name   string
+			mutate func(*http.Request)
+		}{
+			{"wrong secret", func(r *http.Request) {
+				r.Header.Set(HeaderSignature, Sign("another-secret-another-secret-0000000", now, "sub-owner", "owner@example.com", "GET", "/x"))
+			}},
+			{"tampered signature", func(r *http.Request) {
+				sig := r.Header.Get(HeaderSignature)
+				r.Header.Set(HeaderSignature, "0000"+sig[4:])
+			}},
+			{"non-hex signature", func(r *http.Request) {
+				r.Header.Set(HeaderSignature, "zzzz")
+			}},
+			{"tampered email", func(r *http.Request) {
+				r.Header.Set(HeaderEmail, "attacker@example.com")
+			}},
+			{"tampered path", func(r *http.Request) {
+				r.URL.Path = "/api/admin/data/item"
+			}},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				r := signed(now, "sub-owner", "owner@example.com", "GET", "/x")
+				tc.mutate(r)
+				if got := statusOf(t, func() error { _, e := a.Authenticate(r); return e }()); got != 401 {
+					t.Fatalf("%s: status = %d, want 401", tc.name, got)
+				}
+			})
+		}
+	})
+	t.Run("uppercase hex signature is accepted", func(t *testing.T) {
 		r := signed(now, "sub-owner", "owner@example.com", "GET", "/x")
-		r.Header.Set(HeaderSignature, Sign("another-secret-another-secret-0000000", now, "sub-owner", "owner@example.com", "GET", "/x"))
-		if got := statusOf(t, func() error { _, e := a.Authenticate(r); return e }()); got != 401 {
-			t.Fatalf("status = %d", got)
+		sig := r.Header.Get(HeaderSignature)
+		b := []byte(sig)
+		for i, c := range b {
+			if c >= 'a' && c <= 'f' {
+				b[i] = c - ('a' - 'A')
+			}
+		}
+		r.Header.Set(HeaderSignature, string(b))
+		if _, err := a.Authenticate(r); err != nil {
+			t.Fatalf("uppercase hex signature failed: %v", err)
 		}
 	})
 	t.Run("empty allowlist denies everyone", func(t *testing.T) {

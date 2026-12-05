@@ -8,3 +8,5 @@ next-env.d.ts
 .DS_Store
 screenshots/_tmp
 _site
+test-results
+playwright-report
