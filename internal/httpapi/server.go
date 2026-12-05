@@ -12,6 +12,7 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"github.com/o-ga09/mh-api-admin/internal/handler"
+	"github.com/o-ga09/mh-api-admin/internal/health"
 	"github.com/o-ga09/mh-api-admin/internal/media"
 	"github.com/o-ga09/mh-api-admin/internal/middleware"
 	"github.com/o-ga09/mh-api-admin/internal/service"
@@ -26,6 +27,7 @@ type Server struct {
 	Staging *staging.Service
 	Audit   *service.AuditList
 	Media   *media.Service
+	Checks  *health.Service // GET /health。app.Build が設定する
 	adapter *handler.Adapter
 	initErr error // 設定の読み込みに失敗したとき。全リクエストを 500 にする
 }

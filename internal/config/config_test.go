@@ -118,3 +118,35 @@ func TestLoadR2Errors(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadHealth(t *testing.T) {
+	cfg, err := Load(env(valid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := cfg.Health
+	if h.APIURL != "https://api.mh-api.com/v1/health" || h.K8sNamespace != "mh-api" || h.CacheTTL != 30*time.Second || h.Timeout != 5*time.Second {
+		t.Errorf("defaults: %+v", h)
+	}
+}
+
+func TestLoadHealthErrors(t *testing.T) {
+	cases := map[string]map[string]string{
+		"HEALTH_API_URL":              {"HEALTH_API_URL": "ftp://x"},
+		"HEALTH_API_URL（ホストなし）":       {"HEALTH_API_URL": "https://"},
+		"HEALTH_K8S_NAMESPACE（大文字）":   {"HEALTH_K8S_NAMESPACE": "Mh-Api"},
+		"HEALTH_K8S_NAMESPACE（パス区切り）": {"HEALTH_K8S_NAMESPACE": "a/b"},
+		"HEALTH_CACHE_TTL":            {"HEALTH_CACHE_TTL": "-1s"},
+	}
+	for name, extra := range cases {
+		t.Run(name, func(t *testing.T) {
+			m := valid()
+			for k, v := range extra {
+				m[k] = v
+			}
+			if _, err := Load(env(m)); err == nil {
+				t.Fatal("設定エラーになるはず")
+			}
+		})
+	}
+}
