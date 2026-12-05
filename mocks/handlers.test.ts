@@ -9,7 +9,7 @@ import { MOCK_UPLOAD_ORIGIN, createHandlers, createMockStore } from "./handlers.
 
 const BASE = "http://app.test/api/proxy";
 const store = createMockStore();
-const server = setupServer(...createHandlers(store, BASE));
+const server = setupServer(...createHandlers(store, BASE, { streamDelayMs: 0 }));
 const api = new AdminApiClient({ baseUrl: BASE });
 
 before(() => server.listen({ onUnhandledFrame: "error" }));
@@ -155,4 +155,38 @@ test("staging corrected: saving re-validates, approve uses the corrected values,
   const reverted = await api.saveCorrected(other.id, null);
   assert.deepEqual([reverted.corrected, reverted.validationErrors, reverted.payload.name], [null, [], "元の名前"]);
   await assert.rejects(api.saveCorrected(99999, {}), (e) => e instanceof ApiError && e.status === 404);
+});
+
+/** SSE のレスポンス本文を、(イベント名, data) の並びに読む */
+async function readEvents(res: Response): Promise<{ name: string; data: Record<string, unknown> }[]> {
+  const out: { name: string; data: Record<string, unknown> }[] = [];
+  for (const block of (await res.text()).split("\n\n")) {
+    const name = /^event: (.+)$/m.exec(block)?.[1];
+    const data = /^data: (.+)$/m.exec(block)?.[1];
+    if (name && data) out.push({ name, data: JSON.parse(data) });
+  }
+  return out;
+}
+
+test("extraction events (SSE): fields arrive one by one, then the job completes and candidates are registered", async () => {
+  const media = await api.issueUploadUrl({ kind: "image", filename: "a.png", contentType: "image/png", size: 4 });
+  const job = await api.createJob({ mediaId: media.media.id, resource: "monster" });
+  const events = await readEvents(await fetch(`${BASE}/extraction/jobs/${job.id}/events`));
+  const progress = events.filter((e) => e.name === "progress");
+  assert.ok(progress.length > 2);
+  const sizes = progress.map((e) => (e.data.candidates as { fields: object }[]).reduce((n, c) => n + Object.keys(c.fields).length, 0));
+  assert.deepEqual(sizes, [...sizes].sort((a, b) => a - b), "fields only accumulate");
+  const last = events.at(-1)!;
+  assert.equal(last.name, "done");
+  assert.equal(last.data.status, "extracted");
+  assert.equal(last.data.total, 2);
+  assert.equal((await api.listStaging({ jobId: String(job.id) })).total, 2);
+});
+
+test("extraction events (SSE): a failing job sends failed with the reason", async () => {
+  const media = await api.issueUploadUrl({ kind: "image", filename: "a.png", contentType: "image/png", size: 4 });
+  const job = await api.createJob({ mediaId: media.media.id, resource: "monster", note: "fail" });
+  const events = await readEvents(await fetch(`${BASE}/extraction/jobs/${job.id}/events`));
+  assert.equal(events.at(-1)!.name, "failed");
+  assert.match(String(events.at(-1)!.data.failureReason), /クォータ/);
 });

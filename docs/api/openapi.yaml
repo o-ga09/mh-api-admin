@@ -911,7 +911,7 @@ components:
       properties:
         status: { type: string, enum: [uploaded, extracting, extracted, failed] }
         attempts: { type: integer }
-        progressSec: { type: [number, "null"], description: 動画内で最後に読み取った位置（秒） }
+        progressSec: { type: number, nullable: true, description: 動画内で最後に読み取った位置（秒） }
         candidates:
           type: array
           items:
@@ -920,9 +920,9 @@ components:
             properties:
               fields: { type: object, additionalProperties: true, description: 値が閉じた項目だけ（API 名 → 値） }
               closed: { type: boolean, description: この候補の出力が終わった }
-              sec: { type: [number, "null"] }
+              sec: { type: number, nullable: true }
         total: { type: integer, description: 登録した候補の数（done のとき） }
-        failureReason: { type: [string, "null"] }
+        failureReason: { type: string, nullable: true }
     ExtractionJob:
       type: object
       properties:

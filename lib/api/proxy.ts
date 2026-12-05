@@ -5,7 +5,9 @@ import { signedRequest } from "./signed-request.ts";
 // ブラウザから管理 API を呼ぶための中継（app/api/proxy/**/route.ts が lib/api/proxy-route.ts 経由で呼ぶ中身。Next.js 非依存にしてテストできるようにしている）。
 // ブラウザは署名シークレットを持たないので、/api/proxy/** へ普通に fetch する → ここでログイン中の操作者を検証し、署名を付けて Go の /api/admin/** へ渡す。
 
-const FORWARDED_RESPONSE_HEADERS = ["Content-Type", "X-Request-Id"];
+const FORWARDED_RESPONSE_HEADERS = ["Content-Type", "X-Request-Id", "X-Accel-Buffering"];
+/** SSE（…/events）の中継の最長。Go は 10 分で閉じるので、それより少し長く待つ（短いタイムアウトで途中で切らない） */
+export const STREAM_TIMEOUT_MS = 11 * 60_000;
 const SAFE_METHODS = new Set(["GET", "HEAD"]);
 
 /** Go の統一エラー形式（{ error: { code, message } }）で返す。画面側のクライアントはこの形を ApiError にする */
@@ -44,7 +46,12 @@ export interface ProxyInput {
   segments: string[];
   search: string;
   body: BodyInit | null;
+  /** ブラウザが切断したら上流も止める（SSE の中継で、閉じた接続を Go に残さない） */
+  signal?: AbortSignal;
 }
+
+/** 長く開いたままの SSE か（/api/admin/extraction/jobs/{id}/events） */
+export const isStreamPath = (path: string): boolean => path.split("?")[0]!.endsWith("/events");
 
 export async function proxyToAdminApi(input: ProxyInput, env: Record<string, string | undefined> = process.env, now: Date = new Date()): Promise<Response> {
   const method = input.method.toUpperCase();
@@ -57,7 +64,9 @@ export async function proxyToAdminApi(input: ProxyInput, env: Record<string, str
   const contentType = input.headers.get("Content-Type");
   if (contentType) headers.set("Content-Type", contentType);
   try {
-    const upstream = await signedRequest(input.operator, path, { method, headers, body: SAFE_METHODS.has(method) ? undefined : input.body }, env, now);
+    const init: RequestInit = { method, headers, body: SAFE_METHODS.has(method) ? undefined : input.body };
+    if (isStreamPath(path)) init.signal = AbortSignal.any([AbortSignal.timeout(STREAM_TIMEOUT_MS), ...(input.signal ? [input.signal] : [])]);
+    const upstream = await signedRequest(input.operator, path, init, env, now);
     const out = new Headers({ "Cache-Control": "no-store" });
     for (const h of FORWARDED_RESPONSE_HEADERS) {
       const v = upstream.headers.get(h);

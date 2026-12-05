@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isSameOrigin, proxyToAdminApi, upstreamPath, type ProxyInput } from "./proxy.ts";
+import { isSameOrigin, isStreamPath, proxyToAdminApi, upstreamPath, type ProxyInput } from "./proxy.ts";
 import { sign } from "./sign.ts";
 import { ENV, NOW, OPERATOR, json, mockFetch } from "./test-helpers.ts";
 
@@ -104,4 +104,33 @@ test("a missing configuration is a 500 and an unreachable API is a 502, both in 
   } finally {
     globalThis.fetch = original;
   }
+});
+
+test("SSE (…/events) is relayed as a stream, not cut by the short API timeout, and stops when the browser disconnects", async () => {
+  const original = globalThis.fetch;
+  let upstreamSignal: AbortSignal | undefined;
+  globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+    upstreamSignal = init?.signal ?? undefined;
+    return new Response("event: progress\ndata: {}\n\n", { status: 200, headers: { "Content-Type": "text/event-stream", "X-Accel-Buffering": "no" } });
+  }) as typeof fetch;
+  try {
+    const browser = new AbortController();
+    const res = await run({ segments: ["extraction", "jobs", "7", "events"], signal: browser.signal });
+    assert.equal(res.headers.get("Content-Type"), "text/event-stream");
+    assert.equal(res.headers.get("X-Accel-Buffering"), "no");
+    assert.equal(res.headers.get("Cache-Control"), "no-store");
+    assert.equal(await res.text(), "event: progress\ndata: {}\n\n");
+    assert.ok(upstreamSignal);
+    assert.equal(upstreamSignal.aborted, false);
+    browser.abort();
+    assert.equal(upstreamSignal.aborted, true);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("isStreamPath: only the events endpoint is treated as a long-lived stream", () => {
+  assert.equal(isStreamPath("/api/admin/extraction/jobs/7/events"), true);
+  assert.equal(isStreamPath("/api/admin/extraction/jobs/7"), false);
+  assert.equal(isStreamPath("/api/admin/data/monster?q=events"), false);
 });

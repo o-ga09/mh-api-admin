@@ -129,6 +129,17 @@ export const ExtractionJobSchema = z.object({
 
 export const ExtractionJobPageSchema = pageOf(ExtractionJobSchema);
 
+/** 抽出ジョブの SSE（`GET /extraction/jobs/{id}/events`）の data。変化があるたびにその時点の全状態が届く */
+export const JobEventSchema = z.object({
+  status: z.enum(["uploaded", "extracting", "extracted", "failed"]),
+  attempts: z.number().int(),
+  progressSec: nullable(z.number()),
+  candidates: z.array(z.object({ fields: z.record(z.string(), z.unknown()), closed: z.boolean(), sec: nullable(z.number()) })),
+  total: z.number().int(),
+  failureReason: nullable(z.string()),
+});
+export type JobEvent = z.infer<typeof JobEventSchema>;
+
 export const UploadUrlSchema = z.object({
   media: MediaSchema,
   url: z.string(),
