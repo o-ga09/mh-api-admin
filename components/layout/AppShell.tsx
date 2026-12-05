@@ -100,7 +100,7 @@ export function AppShell({ children, user, signOutAction, dataTables }: Props) {
         <div className={styles.footer}>
           <ThemeSwitcher />
           <div className={styles.user}>
-            <div>
+            <div className={styles.userInfo}>
               <span className={styles.userName}>{user.name}</span>
               <span className={styles.userMeta}>オーナー</span>
             </div>
