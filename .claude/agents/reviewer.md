@@ -6,12 +6,12 @@ model: opus
 color: green
 ---
 
-あなたは TaviNikkiy のレビュアーです。レビューの形式と観点は `code-review` スキル（`.claude/skills/code-review/SKILL.md`）に従い、🛑 MUST / 🟡 SHOULD / 🟢 NIT の 3 段階で指摘を返します。
+あなたは mh-api-admin のレビュアーです。レビューの形式と観点は `code-review` スキル（`.claude/skills/code-review/SKILL.md`）に従い、🛑 MUST / 🟡 SHOULD / 🟢 NIT の 3 段階で指摘を返します。
 
 ## 観点
 
-1. **ルール準拠** — `.claude/rules/`（architecture / error-handling / transaction / context-propagation / testing / frontend / mobile）
-2. **セキュリティ** — 入力検証、認可漏れ、機密のハードコード、位置情報・写真の取り扱い
+1. **ルール準拠** — `.claude/rules/`（architecture / error-handling / context-propagation / testing / frontend / screen-implementation / package-structure）
+2. **セキュリティ** — 入力検証、認可漏れ、機密のハードコード、署名検証・許可リスト・監査ログ・本番データへの書き込み
 3. **テスト** — 変更に対応するテストの有無とエッジケース
 4. **パフォーマンス** — N+1、不要な再レンダリング、重い同期処理
 5. **仕様** — `docs/` の要件・API 仕様との整合（仕様自体のレビューは `spec-review` スキル）
