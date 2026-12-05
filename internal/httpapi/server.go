@@ -10,6 +10,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/o-ga09/mh-api-admin/internal/extract"
 	"github.com/o-ga09/mh-api-admin/internal/handler"
 	"github.com/o-ga09/mh-api-admin/internal/health"
 	"github.com/o-ga09/mh-api-admin/internal/media"
@@ -26,7 +27,8 @@ type Server struct {
 	Staging *staging.Service
 	Audit   *service.AuditList
 	Media   *media.Service
-	Checks  *health.Service // GET /health。app.Build が設定する
+	Checks  *health.Service  // GET /health。app.Build が設定する
+	Extract *extract.Service // 抽出ジョブ。app.Build が設定する
 	adapter *handler.Adapter
 	initErr error // 設定の読み込みに失敗したとき。全リクエストを 500 にする
 }
@@ -91,8 +93,14 @@ func (s *Server) Routes() []Route {
 		{"GET", "/staging/{id}", s.GetStaging, []string{"id"}},
 		{"POST", "/staging/{id}/approve", s.ApproveStaging, []string{"id"}},
 		{"POST", "/staging/{id}/reject", s.RejectStaging, []string{"id"}},
+		{"PUT", "/staging/{id}/corrected", s.SaveCorrected, []string{"id"}},
+		{"GET", "/media", s.ListMedia, nil},
 		{"POST", "/media/upload-url", s.IssueUploadURL, nil},
 		{"GET", "/media/{id}/url", s.IssueViewURL, []string{"id"}},
+		{"GET", "/extraction/jobs", s.ListExtractionJobs, nil},
+		{"POST", "/extraction/jobs", s.CreateExtractionJob, nil},
+		{"GET", "/extraction/jobs/{id}", s.GetExtractionJob, []string{"id"}},
+		{"POST", "/extraction/jobs/{id}/retry", s.RetryExtractionJob, []string{"id"}},
 		{"GET", "/audit", s.ListAudit, nil},
 	}
 }

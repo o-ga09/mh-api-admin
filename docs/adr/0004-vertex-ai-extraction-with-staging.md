@@ -36,7 +36,7 @@ Chosen option: "Vertex AI で抽出し、ステージングでオーナーが承
   - 承認フローの対象は、画像・動画の抽出結果のみ。手入力の CRUD には承認フローを設けず、書き込み前の確認ダイアログ（差分表示）のみとする
 - **モデルは `gemini-4-hydrogen`**（オーナー承認 2026-12-03。オーナー表記の「Grmini4Hydrogen」は Gemini 4 Hydrogen のこと）。伝え聞いている仕様は、Vertex AI で利用可、動画・画像入力と structured output に対応、思考レベル low〜xhigh、入力 1.05M トークン。ただし出典はサードパーティの記事のため、Vertex AI の Model Garden / 公式ドキュメントでモデル ID とリージョン提供を実装前に確認する（[実装前チェックリスト](../03-pre-implementation-checklist.md)）
 - **抽出対象素材は最初から全て対応する**（オーナー承認 2026-12-03）。MH-API の既存データ種別すべて（`db/migrations` から読み取れる範囲: モンスター、武器、防具、スキル、アイテム、フィールド、部位、弱点、種族、楽曲、商品、ランキングなど）
-- 抽出ジョブの実行は、まず同期で実装する。動画で関数の実行時間などの制限を超える場合は、関数の外の非同期ジョブに切り出す（実行基盤はその時点で決める。k3s クラスタ内のジョブなどを含めて検討する）（オーナー承認 2026-12-03）
+- 抽出ジョブの実行は、まず同期で実装する。動画で関数の実行時間などの制限を超える場合は、関数の外の非同期ジョブに切り出す（実行基盤はその時点で決める。k3s クラスタ内のジョブなどを含めて検討する）（オーナー承認 2026-12-03）。（2026-12-05: 実行基盤は k3s で常駐プロセスになったため、DB のジョブ行 + サーバー内のワーカー goroutine による非同期実行で実装した。下記「実装（2026-12-05）」）
 - 素材ごとの JSON スキーマは、実装時に DB テーブル（`db/migrations` の定義）から導出する。使用量の上限は GCP 側の月額予算アラートで設定する（オーナー承認 2026-12-03）
 - モデル ID・リージョン提供の確認は、[03-pre-implementation-checklist.md](../03-pre-implementation-checklist.md) で行う
 
@@ -69,6 +69,34 @@ Chosen option: "Vertex AI で抽出し、ステージングでオーナーが承
 
 * Good, because 手間がない
 * Bad, because 誤りが検知されずに公開される。採用しない
+
+## 実装（2026-12-05。Issue #15 のバックエンド）
+
+オーナー承認済みの方針（k3s では常駐プロセスなので Vercel の関数時間の制限はない）に従い、次のとおり実装した。区別: 「公式で確認済み」は Vertex AI の公式ドキュメント（[Gemini 4 Hydrogen](https://cloud.google.com/vertex-ai/generative-ai/docs/models/gemini/4-hydrogen)、最終更新 2026-12-04）と Go SDK（`google.golang.org/genai` v1.80.0）のソースで確認した事実。「実機未確認」は、実際の Vertex AI・R2 に接続して確かめていない事項。
+
+### 公式で確認済み
+- モデル ID は `gemini-4-hydrogen`（GA、2026-11-12 リリース）。提供は `global`・マルチリージョン `us`・`eu`。入力は画像・動画・音声・テキスト、出力はテキスト。structured output に対応。コンテキスト 1,048,576 トークン、最大出力 1,048,576 トークン。Count Tokens API に対応
+- 入力の上限: GenerateContent は 500 MiB（圧縮）。inline の 1 部品は 256 MB まで、Cloud Storage の 1 ファイルは 2 GiB まで、**公開 HTTP(S) URL の 1 ファイルは 15 MiB まで**。画像は PNG・JPEG・WebP・HEIC・HEIF（**GIF は対象外**）。動画は mp4・webm・mov ほか。長さは音声つきで約 45 分、音声なしで約 1 時間、1 リクエストあたり最大 10 本
+- Go SDK は `genai.NewClient` に `Backend: genai.BackendVertexAI`・`Project`・`Location` を渡して使う。認証はアプリケーションのデフォルト認証情報（`GOOGLE_APPLICATION_CREDENTIALS` のサービスアカウントキーなど）。出力は `GenerateContentConfig.ResponseMIMEType = "application/json"` と `ResponseJsonSchema`（JSON Schema）で縛れる。思考レベルは `ThinkingConfig.ThinkingLevel`（minimal〜xhigh）。モデルの温度などは固定で、指定しても無視される
+- SDK が組み立てるリクエスト（パス `…/projects/{project}/locations/{location}/publishers/google/models/gemini-4-hydrogen:generateContent`、`inlineData`、`responseJsonSchema`、`thinkingConfig`）は、httptest のサーバーに向けたテスト（`internal/extract/vertex_test.go`）で確認した
+
+### 決めたこと
+- **ジョブ**: テーブル `extraction_job`（定義の元は `internal/model/admin.go`。本番への追加は MH-API の PR。DDL 案は [04-migrations.md](../04-migrations.md)）。状態は `uploaded`（待機）→ `extracting`（抽出中）→ `extracted`（レビュー待ち）／`failed`。候補が全件レビュー済みになると、API の応答では `registered`（1 件以上を本番へ反映）／`rejected`（全件却下）と導出して返す（DB には保存しない。UI のモックの状態と対応）
+- **実行**: サーバー内のワーカー（`internal/extract`）。待機中のジョブを一定間隔（`EXTRACT_POLL_INTERVAL`）とジョブの作成直後に探し、同時実行は `EXTRACT_CONCURRENCY`（既定 1）まで。取得は条件付き UPDATE で、複数のプロセスが同じジョブを二重に実行しない。1 回の抽出は `EXTRACT_TIMEOUT`（既定 10 分）で打ち切り、一時的なエラー（429・5xx・ネットワーク・出力の形式不正）は間隔を倍にしながら `EXTRACT_MAX_ATTEMPTS`（既定 3）回まで再試行、永続的なエラー（400・権限・モデルなし・ブロック・候補 0 件など）は再試行せず失敗にして理由を保存する
+- **回復**: 抽出中は `heartbeat_at` を `EXTRACT_HEARTBEAT_INTERVAL` ごとに更新し、`EXTRACT_STALE_AFTER`（既定 2 分）途絶えたジョブは、起動時だけでなく常に、待機に戻して再開する（ローリング更新で古い Pod が動いていても二重実行しない）。1 つのジョブは 5 回まで実行できる（再試行ボタンを含む）
+- **終了**: SIGTERM / SIGINT を受けたら新しいジョブを拾わず、実行中のジョブを `EXTRACT_SHUTDOWN_GRACE`（既定 15 秒）待ち、間に合わなければ中断して待機に戻す。**ただし Next.js は Go のプロセスを止めるとき、標準入力を閉じてから 21 秒後に SIGKILL するだけで、シグナルは送らない**（`next/dist/server/lib/native-route.external.js`）。この場合の実行中のジョブは heartbeat の途絶で回収され、再実行される。また **Go のプロセスは最初の Go ルートへのリクエストで起動する**ので、再起動直後は、画面を開く・API が呼ばれるまでワーカーが動かない（待機中のジョブは、その後すぐ拾われる）
+- **素材の渡し方**: R2 からサーバーが GetObject で取得し、**inline で渡す**。署名付き URL を渡す経路は公開 HTTP(S) URL の 15 MiB 上限があり動画に向かない。Cloud Storage へ置く案は、新しい GCP リソースと R2 → GCS のコピーが要るので採らなかった。上限は `EXTRACT_MAX_INPUT_BYTES`（既定 50 MiB。公式の inline 上限 256 MB 以下に制限）。超える素材は、ジョブの作成時に 422、取得時に失敗として理由を保存する。**メモリ**: 素材をバイト列で持ち、リクエストの JSON で base64 にするので、ピークは素材の約 4 倍（これは見積もりで、実測していない）。現在の Deployment のメモリ上限は 512Mi（Next.js を含む）なので、既定は小さくしてある。動画を扱うには、メモリ上限を上げて（infra の PR）、上限と同時実行数を合わせて設定する（例: 上限 1Gi、`EXTRACT_MAX_INPUT_BYTES=104857600`、`EXTRACT_CONCURRENCY=1`）
+- **長さ・トークン上限**: 動画の長さは取得せず、Vertex AI が 400 を返したときに「入力トークン上限（1,048,576）の超過または形式の問題の可能性」として失敗にする。画像は PNG・JPEG・WebP のみ（GIF はジョブの作成時に 422）
+- **出力スキーマ**: `{"candidates": [<項目のオブジェクト>]}`。項目の名前・型・必須・下限は `internal/model/definitions.go`（= MH-API の `db/migrations` の写し）から導く（`extract.SchemaFor`）。素材から分かるはずのない項目（業務 ID・他テーブルへの参照）は、必須でも出力の必須にしない（モデルに作らせて誤りが入るのを避ける。空なら検証エラーとして候補に残り、レビューで入力する）。文字数の上限は response schema が対応していないので説明に書き、受け取った後の検証で守らせる
+- **結果の検証**: 出力が JSON でない・形が違う・件数が多すぎる場合は失敗（再試行の対象）。項目ごとの検証（型・必須・長さ）は手入力と同じ `Resource.Validate` で、エラーは拒否せず候補の `validation_errors` に残す（レビューで直せる。承認時に再検証し、誤りがあれば承認できない）。候補は 1 つのトランザクションでステージングへ登録し、ジョブを `extracted` にする（途中で失敗したら候補は 1 件も残らない）
+- **使用量の上限**: 24 時間あたりに作成したジョブの数を `EXTRACT_DAILY_LIMIT`（既定 50）で制限し、超えると 429。同じジョブの再試行は 1 件として数える。GCP 側の月額予算アラートは別途必要（Issue #15 のチェック項目。コードでは設定できない）。入力・出力のトークン数はジョブに記録する
+- **未設定**: `VERTEX_PROJECT` か R2 の接続情報が無いと、ジョブの作成・再試行は 503（`unavailable`）。ワーカーは起動しない。ジョブの一覧・取得と素材の一覧は DB だけで動く
+- **監査ログ**: 本番テーブルを変更しない操作（ジョブの作成・再試行、候補の登録、修正後データの保存）は、既存の方針（ステージングの作成と同じ）どおり記録しない。本番へ反映する承認が記録される。ジョブには作成者の email を持たせる
+
+### 実機未確認
+- 実際の Vertex AI での `gemini-4-hydrogen` の呼び出し（認証、クォータ、structured output の挙動、動画の長さの上限、料金）。テストは Fake と httptest のみ
+- 実際の R2 からの取得（`R2Fetcher` は httptest の S3 互換サーバーでのみ確認）
+- 本番の DB に `extraction_job` テーブルが無いと、ジョブの API は動かない（MH-API の PR が先に要る）
 
 ## More Information
 

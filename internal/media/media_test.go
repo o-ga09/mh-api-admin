@@ -2,6 +2,7 @@ package media
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"regexp"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/o-ga09/mh-api-admin/internal/model"
 	"github.com/o-ga09/mh-api-admin/internal/repository"
 	"github.com/o-ga09/mh-api-admin/internal/service"
+	"github.com/o-ga09/mh-api-admin/internal/testdb"
 )
 
 var testR2 = config.R2{AccountID: "acct123", AccessKeyID: "AKIATEST", SecretAccessKey: "super-secret-key", Bucket: "mh-api-admin-media"}
@@ -184,5 +186,34 @@ func TestUnavailableWithoutPresigner(t *testing.T) {
 	}
 	if _, err := s.IssueUpload(context.Background(), UploadRequest{}); err != service.ErrUnavailable {
 		t.Errorf("IssueUpload: %v", err)
+	}
+}
+
+func TestListFiltersByKindAndPages(t *testing.T) {
+	env := testdb.New(t)
+	repo := repository.Media{Table: env.Config.DB.AdminName + ".media_asset"}
+	s := New(env.Conns, repo, nil, Options{})
+	add := func(kind, ct, key string) {
+		t.Helper()
+		if err := repo.Create(env.Conns.Write, &model.MediaAsset{Kind: kind, ObjectKey: key, Filename: key, ContentType: ct, SizeBytes: 1, CreatedByEmail: "o@example.com"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(model.MediaImage, "image/png", "images/a.png")
+	add(model.MediaVideo, "video/mp4", "videos/b.mp4")
+	add(model.MediaImage, "image/png", "images/c.png")
+
+	// R2 が未設定（Presigner が nil）でも一覧は返せる
+	all, err := s.List(t.Context(), repository.MediaQuery{})
+	if err != nil || all.Total != 3 || all.Items[0].ObjectKey != "images/c.png" || all.Page != 1 || all.PageSize != repository.DefaultPageSize {
+		t.Fatalf("all: %+v %v", all, err)
+	}
+	imgs, err := s.List(t.Context(), repository.MediaQuery{Kind: model.MediaImage, PageSize: 1, Page: 2})
+	if err != nil || imgs.Total != 2 || len(imgs.Items) != 1 || imgs.Items[0].ObjectKey != "images/a.png" {
+		t.Fatalf("images page 2: %+v %v", imgs, err)
+	}
+	var br *service.BadRequestError
+	if _, err := s.List(t.Context(), repository.MediaQuery{Kind: "audio"}); !errors.As(err, &br) {
+		t.Fatalf("bad kind: %v", err)
 	}
 }

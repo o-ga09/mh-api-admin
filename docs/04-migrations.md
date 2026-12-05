@@ -14,6 +14,40 @@
 
 管理画面専用テーブルの GORM モデルは `internal/model/admin.go`（`AuditLog` / `StagingItem` / `MediaAsset`）。型・長さ・インデックスは gorm タグに書いてあり、MH-API の PR で追加するテーブルの定義の元にする。`AutoMigrate` は外部キーを作らない近似で、制約の詳細は [internal/testdb/README.md](../internal/testdb/README.md)。
 
+## 抽出ジョブのテーブル（MH-API の PR で追加するもの。Issue #15）
+
+抽出ジョブ（[ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md)）のために、管理画面専用テーブル `extraction_job` が 1 つ要る。このリポジトリでは作らない（マイグレーションを持たない。ADR-0009）。定義の元は `internal/model/admin.go` の `ExtractionJob`（テスト・ローカルは `AutoMigrate` で作る）。MH-API の PR には次の DDL 案を使う。既存の `staging_item`（`corrected` を持つ）と `media_asset` は、列の追加なしで足りる（`staging_item.job_id` は varchar(64) で、ジョブ id の 10 進文字列を入れる）。
+
+```sql
+CREATE TABLE extraction_job (
+  id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  media_id        BIGINT UNSIGNED NOT NULL,                -- media_asset.id（外部キーは張らない。AutoMigrate と揃える）
+  resource        VARCHAR(64)  NOT NULL,                   -- 抽出するデータ種別（monster, weapon, ...）
+  note            VARCHAR(500) NULL,                       -- 抽出のヒント
+  status          ENUM('uploaded','extracting','extracted','failed') NOT NULL DEFAULT 'uploaded',
+  model           VARCHAR(100) NOT NULL,                   -- 例: gemini-4-hydrogen
+  attempts        INT NOT NULL DEFAULT 0,                  -- 実行を開始した回数
+  failure_reason  VARCHAR(1000) NULL,
+  candidates      INT NOT NULL DEFAULT 0,                  -- 登録した候補（staging_item）の数
+  input_tokens    BIGINT NULL,
+  output_tokens   BIGINT NULL,
+  heartbeat_at    DATETIME(3) NULL,                        -- 抽出中の生存の記録。途絶えたジョブは待機に戻す
+  started_at      DATETIME(3) NULL,
+  finished_at     DATETIME(3) NULL,
+  created_by_email VARCHAR(255) NOT NULL,
+  created_at      DATETIME(3) NOT NULL,
+  updated_at      DATETIME(3) NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_extraction_job_media (media_id),
+  KEY idx_extraction_job_status (status, created_at),
+  KEY idx_extraction_job_started (started_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+```
+
+- GRANT: Write ユーザーに `extraction_job` への SELECT / INSERT / UPDATE、Read ユーザーに SELECT（既存の管理画面専用テーブルと同じ。DELETE は不要）
+- 名前の衝突: `extraction_job` も、MH-API 本体のテーブルと重ならないか要確認（[ADR-0010](adr/0010-admin-tables-in-mh-api-database.md)）
+- このテーブルが本番に無いと、抽出ジョブの API（`/api/admin/extraction/jobs`）は 500 になる。それ以外の API には影響しない
+
 ## ローカル・テスト
 
 - `docker compose up -d && make dev-db`（`mh_local` と `mh_admin_local` を作る。`AutoMigrate` は接続先の DB 名が `mh_local*` / `mh_t_*` のときだけ実行する）

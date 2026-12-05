@@ -92,3 +92,39 @@ type MediaAsset struct {
 }
 
 func (MediaAsset) TableName() string { return "media_asset" }
+
+// 抽出ジョブの状態（docs/02-spec.md §4.1）。DB に保存するのは uploaded / extracting / extracted / failed の 4 つ。
+// 承認・却下の結果（registered / rejected）はジョブの子であるステージングの状態から導き、API の応答でだけ使う。
+const (
+	JobUploaded   = "uploaded"   // 待機（ワーカーが拾うのを待っている）
+	JobExtracting = "extracting" // 抽出中（Vertex AI を呼んでいる）
+	JobExtracted  = "extracted"  // 抽出済み（候補をステージングへ登録した。レビュー待ち）
+	JobFailed     = "failed"     // 失敗（failure_reason に理由）
+	JobRegistered = "registered" // 導出: 候補が全件レビュー済みで、1 件以上が本番へ反映された
+	JobRejected   = "rejected"   // 導出: 候補が全件レビュー済みで、全件が却下された
+)
+
+// ExtractionJob は素材 1 件に対する抽出ジョブ。ワーカー（internal/extract）が uploaded を拾って Vertex AI で抽出し、
+// 候補を staging_item（job_id = このジョブの id の 10 進文字列）へ登録する。
+// テーブルは MH-API リポジトリの PR で追加する（ADR-0009。DDL 案は docs/04-migrations.md）。
+type ExtractionJob struct {
+	ID             uint64     `gorm:"column:id;primaryKey;autoIncrement"`
+	MediaID        uint64     `gorm:"column:media_id;not null;index:idx_extraction_job_media"` // 抽出元の素材（media_asset.id）
+	Resource       string     `gorm:"column:resource;size:64;not null"`                        // 抽出するデータ種別（Resource.Name）
+	Note           *string    `gorm:"column:note;size:500"`                                    // 抽出のヒント（プロンプトに添える）
+	Status         string     `gorm:"column:status;type:enum('uploaded','extracting','extracted','failed');not null;default:uploaded;index:idx_extraction_job_status,priority:1"`
+	Model          string     `gorm:"column:model;size:100;not null"`
+	Attempts       int        `gorm:"column:attempts;not null;default:0"` // 実行を開始した回数（再試行ボタン・回収を含む累計。1 回の実行内の自動再試行は数えない）
+	FailureReason  *string    `gorm:"column:failure_reason;size:1000"`
+	Candidates     int        `gorm:"column:candidates;not null;default:0"` // 登録した候補の数
+	InputTokens    *int64     `gorm:"column:input_tokens"`                  // 直近の実行の使用量（費用の目安）
+	OutputTokens   *int64     `gorm:"column:output_tokens"`
+	HeartbeatAt    *time.Time `gorm:"column:heartbeat_at;type:datetime(3)"` // extracting の間、ワーカーが更新する。途絶えたジョブは再開する
+	StartedAt      *time.Time `gorm:"column:started_at;type:datetime(3);index:idx_extraction_job_started"`
+	FinishedAt     *time.Time `gorm:"column:finished_at;type:datetime(3)"`
+	CreatedByEmail string     `gorm:"column:created_by_email;size:255;not null"`
+	CreatedAt      time.Time  `gorm:"column:created_at;type:datetime(3);not null;index:idx_extraction_job_status,priority:2"`
+	UpdatedAt      time.Time  `gorm:"column:updated_at;type:datetime(3);not null"`
+}
+
+func (ExtractionJob) TableName() string { return "extraction_job" }

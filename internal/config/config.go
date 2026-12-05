@@ -62,12 +62,45 @@ type Health struct {
 	Timeout      time.Duration // 1 項目あたりの取得の打ち切り時間
 }
 
-type Config struct {
-	DB     DB
-	Auth   Auth
-	R2     R2
-	Health Health
+// Vertex は抽出に使う Vertex AI の設定（ADR-0004）。VERTEX_PROJECT が無ければ無効（Enabled が偽）で、
+// 抽出ジョブの作成は 503 を返す。認証はアプリケーションのデフォルト認証情報（ADC）で、本番は
+// GOOGLE_APPLICATION_CREDENTIALS にサービスアカウントキー（JSON）のファイルを指す（SealedSecret をマウントする）。
+type Vertex struct {
+	Project       string
+	Location      string // global / us / eu / リージョン名。gemini-4-hydrogen は global・us・eu で提供される
+	Model         string
+	ThinkingLevel string // minimal / low / medium / high / xhigh。空ならモデルの既定
 }
+
+// Enabled は Vertex AI の接続先が設定されているか。
+func (v Vertex) Enabled() bool { return v.Project != "" }
+
+// Extract は抽出ジョブのワーカーと使用量の上限の設定。
+type Extract struct {
+	Concurrency    int           // 同時に実行するジョブの数
+	PollInterval   time.Duration // 待機中のジョブを探す間隔
+	Timeout        time.Duration // 1 回の抽出（素材の取得 + Vertex AI の呼び出し）の打ち切り時間
+	MaxAttempts    int           // 一時的なエラーのときの試行回数（1 回目を含む）
+	DailyLimit     int           // 24 時間あたりに作成・再実行できるジョブの数
+	MaxInputBytes  int64         // Vertex AI へ inline で渡す素材の最大バイト数
+	ShutdownGrace  time.Duration // 終了時に実行中のジョブの完了を待つ時間
+	RetryBackoff   time.Duration // 試行の間隔の基準（試行ごとに倍にする）
+	HeartbeatEvery time.Duration // 抽出中のジョブの生存を記録する間隔
+	StaleAfter     time.Duration // この時間 heartbeat が途絶えた抽出中のジョブを待機に戻す
+}
+
+type Config struct {
+	DB      DB
+	Auth    Auth
+	R2      R2
+	Health  Health
+	Vertex  Vertex
+	Extract Extract
+}
+
+// maxInlineBytes は Vertex AI（GenerateContent）の inline 部品の上限（256 MB）。
+// https://cloud.google.com/vertex-ai/generative-ai/docs/models/gemini/4-hydrogen
+const maxInlineBytes = 256 << 20
 
 // maxPresignExpiry は SigV4 の署名付き URL の有効期限の上限（7 日）。
 const maxPresignExpiry = 7 * 24 * time.Hour
@@ -163,6 +196,24 @@ func Load(getenv func(string) string) (Config, error) {
 			CacheTTL:     dur("HEALTH_CACHE_TTL", 30*time.Second),
 			Timeout:      dur("HEALTH_TIMEOUT", 5*time.Second),
 		},
+		Vertex: Vertex{
+			Project:       strings.TrimSpace(getenv("VERTEX_PROJECT")),
+			Location:      str("VERTEX_LOCATION", "global"),
+			Model:         str("VERTEX_MODEL", "gemini-4-hydrogen"),
+			ThinkingLevel: strings.ToLower(strings.TrimSpace(getenv("VERTEX_THINKING_LEVEL"))),
+		},
+		Extract: Extract{
+			Concurrency:    num("EXTRACT_CONCURRENCY", 1),
+			PollInterval:   dur("EXTRACT_POLL_INTERVAL", 5*time.Second),
+			Timeout:        dur("EXTRACT_TIMEOUT", 10*time.Minute),
+			MaxAttempts:    num("EXTRACT_MAX_ATTEMPTS", 3),
+			DailyLimit:     num("EXTRACT_DAILY_LIMIT", 50),
+			MaxInputBytes:  size("EXTRACT_MAX_INPUT_BYTES", 50<<20),
+			ShutdownGrace:  dur("EXTRACT_SHUTDOWN_GRACE", 15*time.Second),
+			RetryBackoff:   dur("EXTRACT_RETRY_BACKOFF", 5*time.Second),
+			HeartbeatEvery: dur("EXTRACT_HEARTBEAT_INTERVAL", 30*time.Second),
+			StaleAfter:     dur("EXTRACT_STALE_AFTER", 2*time.Minute),
+		},
 	}
 	if u, err := url.Parse(cfg.Health.APIURL); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 		errs = append(errs, errors.New("HEALTH_API_URL must be an http(s) URL"))
@@ -177,6 +228,23 @@ func Load(getenv func(string) string) (Config, error) {
 		if r2.AccountID != "" && !validIdent(r2.AccountID) {
 			errs = append(errs, errors.New("R2_ACCOUNT_ID must match [A-Za-z0-9_]+"))
 		}
+	}
+	if v := cfg.Vertex; v.Project != "" && !validVertexName(v.Project) {
+		errs = append(errs, errors.New("VERTEX_PROJECT must match [A-Za-z0-9_.:-]+"))
+	}
+	if !validVertexName(cfg.Vertex.Location) || !validVertexName(cfg.Vertex.Model) {
+		errs = append(errs, errors.New("VERTEX_LOCATION and VERTEX_MODEL must match [A-Za-z0-9_.:-]+"))
+	}
+	switch cfg.Vertex.ThinkingLevel {
+	case "", "minimal", "low", "medium", "high", "xhigh":
+	default:
+		errs = append(errs, errors.New("VERTEX_THINKING_LEVEL must be one of minimal, low, medium, high, xhigh"))
+	}
+	if cfg.Extract.MaxInputBytes > maxInlineBytes {
+		errs = append(errs, errors.New("EXTRACT_MAX_INPUT_BYTES must be at most 268435456 (Vertex AI's inline limit)"))
+	}
+	if cfg.Extract.HeartbeatEvery >= cfg.Extract.StaleAfter {
+		errs = append(errs, errors.New("EXTRACT_HEARTBEAT_INTERVAL must be shorter than EXTRACT_STALE_AFTER"))
 	}
 	if cfg.R2.UploadExpiry > maxPresignExpiry || cfg.R2.ViewExpiry > maxPresignExpiry {
 		errs = append(errs, errors.New("R2_UPLOAD_URL_TTL and R2_VIEW_URL_TTL must be at most 168h"))
@@ -224,6 +292,19 @@ func lowerList(s string) []string {
 // SQL には GORM の db.Table("<db>.<table>") 経由でバッククォート引用されて渡る。バッククォート・ドット・空白は許さない。
 func validDBName(s string) bool {
 	return validIdent(strings.ReplaceAll(s, "-", "_")) && !strings.HasPrefix(s, "-")
+}
+
+// validVertexName はプロジェクト ID・ロケーション・モデル ID。URL のパスに入るので文字を絞る。
+func validVertexName(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r != '_' && r != '.' && r != ':' && r != '-' && (r < '0' || r > '9') && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') {
+			return false
+		}
+	}
+	return true
 }
 
 func validIdent(s string) bool {

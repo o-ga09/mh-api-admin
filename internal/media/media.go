@@ -213,3 +213,25 @@ func uuidV4() string {
 	b[8] = b[8]&0x3f | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
 }
+
+// List は素材のメタデータを新しい順に返す（R2 には接続しない）。kind が空なら全種別。
+func (s *Service) List(ctx context.Context, q repository.MediaQuery) (*service.Page[model.MediaAsset], error) {
+	if q.Kind != "" && q.Kind != model.MediaImage && q.Kind != model.MediaVideo {
+		return nil, &service.BadRequestError{Message: "invalid kind"}
+	}
+	rows, total, err := s.Repo.List(s.Conns.Read.WithContext(ctx), q)
+	if err != nil {
+		return nil, err
+	}
+	page, size := q.Page, q.PageSize
+	if page < 1 {
+		page = 1
+	}
+	if size < 1 {
+		size = repository.DefaultPageSize
+	}
+	if size > repository.MaxPageSize {
+		size = repository.MaxPageSize
+	}
+	return &service.Page[model.MediaAsset]{Items: rows, Total: total, Page: page, PageSize: size}, nil
+}

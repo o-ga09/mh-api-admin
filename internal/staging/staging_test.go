@@ -2,8 +2,11 @@ package staging_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
+
+	"gorm.io/gorm"
 
 	"github.com/o-ga09/mh-api-admin/internal/audit"
 	"github.com/o-ga09/mh-api-admin/internal/model"
@@ -284,5 +287,104 @@ func TestCreateRejects(t *testing.T) {
 	items, total, _ := s.Repo.List(env.Conns.Read, repository.StagingQuery{})
 	if total != 0 || len(items) != 0 {
 		t.Fatalf("rejected requests must not be stored: %d", total)
+	}
+}
+
+func TestSaveCorrected(t *testing.T) {
+	s, _, env, ctx := setup(t)
+	// 抽出した値は必須の name が空（検証エラーを持つ候補）
+	it := submit(t, s, ctx, "monster", `{"monster_id":"m1","name":""}`)
+	if it.ValidationErrors == nil {
+		t.Fatal("extracted payload should have validation errors")
+	}
+
+	got, err := s.SaveCorrected(ctx, it.ID, json.RawMessage(`{"monster_id":"m1","name":"修正後のモンスター"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Corrected == nil || got.ValidationErrors != nil || got.Status != model.StagingPending {
+		t.Fatalf("corrected item: %+v", got)
+	}
+	if orig, err := s.Get(ctx, it.ID); err != nil || got.Extracted != orig.Extracted {
+		t.Errorf("extracted must stay as the model returned it: %s (%v)", got.Extracted, err)
+	}
+
+	// 修正後の値の検証エラーは、保存はしたうえで validation_errors に入る
+	got, err = s.SaveCorrected(ctx, it.ID, json.RawMessage(`{"monster_id":"m1","name":"ok","unknown_field":"x"}`))
+	if err != nil || got.ValidationErrors == nil {
+		t.Fatalf("invalid correction must be saved with errors: %+v %v", got, err)
+	}
+
+	// 承認は、修正後の値を本番へ反映する
+	if _, err := s.SaveCorrected(ctx, it.ID, json.RawMessage(`{"monster_id":"m1","name":"承認される名前"}`)); err != nil {
+		t.Fatal(err)
+	}
+	approved, err := s.Approve(ctx, it.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var name string
+	if err := env.Conns.Read.Table("monster").Select("name").Where("id = ?", *approved.AppliedID).Scan(&name).Error; err != nil || name != "承認される名前" {
+		t.Fatalf("applied name = %q (%v)", name, err)
+	}
+	// 承認後は修正できない
+	if _, err := s.SaveCorrected(ctx, it.ID, json.RawMessage(`{"name":"x"}`)); !errors.Is(err, service.ErrConflict) {
+		t.Fatalf("correct after approve: %v", err)
+	}
+}
+
+func TestSaveCorrectedNullRevertsToExtracted(t *testing.T) {
+	s, _, _, ctx := setup(t)
+	it := submit(t, s, ctx, "monster", `{"monster_id":"m1","name":"抽出値"}`)
+	if _, err := s.SaveCorrected(ctx, it.ID, json.RawMessage(`{"monster_id":"m1","name":""}`)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.SaveCorrected(ctx, it.ID, json.RawMessage(`null`))
+	if err != nil || got.Corrected != nil || got.ValidationErrors != nil || got.Payload() != got.Extracted {
+		t.Fatalf("reverted item: %+v %v", got, err)
+	}
+}
+
+func TestSaveCorrectedRejectsBadInput(t *testing.T) {
+	s, _, _, ctx := setup(t)
+	it := submit(t, s, ctx, "monster", `{"monster_id":"m1","name":"a"}`)
+	for name, body := range map[string]string{"配列": `[1]`, "文字列": `"x"`, "壊れた JSON": `{"a"`} {
+		t.Run(name, func(t *testing.T) {
+			var ve *service.ValidationError
+			if _, err := s.SaveCorrected(ctx, it.ID, json.RawMessage(body)); !errors.As(err, &ve) || ve.Fields[0].Field != "corrected" {
+				t.Fatalf("err = %v", err)
+			}
+		})
+	}
+	if _, err := s.SaveCorrected(ctx, 99999, json.RawMessage(`{}`)); !errors.Is(err, service.ErrNotFound) {
+		t.Fatalf("missing: %v", err)
+	}
+	if _, err := s.SaveCorrected(context.Background(), it.ID, json.RawMessage(`{}`)); !errors.Is(err, service.ErrNoActor) {
+		t.Fatalf("no actor: %v", err)
+	}
+}
+
+func TestSubmitBatchIsAtomic(t *testing.T) {
+	s, _, env, ctx := setup(t)
+	good := &model.StagingItem{JobID: "j", Resource: "monster", Extracted: `{"monster_id":"m1","name":"a"}`}
+	bad := &model.StagingItem{JobID: "j", Resource: "monster", Extracted: `[1]`} // JSON オブジェクトでない
+	if err := s.SubmitBatch(ctx, []*model.StagingItem{good, bad}, nil); err == nil {
+		t.Fatal("a bad item must fail the batch")
+	}
+	var n int64
+	env.Conns.Read.Table(env.Config.DB.AdminName + ".staging_item").Count(&n)
+	if n != 0 {
+		t.Fatalf("nothing may be saved when the batch fails: %d", n)
+	}
+
+	// after が失敗しても、登録した候補はロールバックされる
+	boom := errors.New("boom")
+	g2 := &model.StagingItem{JobID: "j", Resource: "monster", Extracted: `{"monster_id":"m2","name":"b"}`}
+	if err := s.SubmitBatch(ctx, []*model.StagingItem{g2}, func(*gorm.DB) error { return boom }); !errors.Is(err, boom) {
+		t.Fatalf("err = %v", err)
+	}
+	env.Conns.Read.Table(env.Config.DB.AdminName + ".staging_item").Count(&n)
+	if n != 0 {
+		t.Fatalf("rollback expected, got %d rows", n)
 	}
 }

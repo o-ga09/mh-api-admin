@@ -150,3 +150,47 @@ func TestLoadHealthErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadVertexAndExtract(t *testing.T) {
+	cfg, err := Load(env(valid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Vertex.Enabled() || cfg.Vertex.Location != "global" || cfg.Vertex.Model != "gemini-4-hydrogen" {
+		t.Errorf("Vertex の既定（未設定なら無効）: %+v", cfg.Vertex)
+	}
+	e := cfg.Extract
+	if e.Concurrency != 1 || e.DailyLimit != 50 || e.MaxAttempts != 3 || e.MaxInputBytes != 50<<20 || e.Timeout != 10*time.Minute {
+		t.Errorf("Extract の既定: %+v", e)
+	}
+
+	m := valid()
+	m["VERTEX_PROJECT"], m["VERTEX_LOCATION"], m["VERTEX_MODEL"], m["VERTEX_THINKING_LEVEL"] = "my-proj", "us", "gemini-4-hydrogen", "LOW"
+	cfg, err = Load(env(m))
+	if err != nil || !cfg.Vertex.Enabled() || cfg.Vertex.Location != "us" || cfg.Vertex.ThinkingLevel != "low" {
+		t.Fatalf("設定した値: %+v %v", cfg.Vertex, err)
+	}
+}
+
+func TestLoadVertexAndExtractErrors(t *testing.T) {
+	cases := map[string]map[string]string{
+		"VERTEX_PROJECT（パス区切り）":         {"VERTEX_PROJECT": "a/b"},
+		"VERTEX_MODEL（パス区切り）":           {"VERTEX_MODEL": "../x"},
+		"VERTEX_THINKING_LEVEL":         {"VERTEX_THINKING_LEVEL": "extreme"},
+		"EXTRACT_MAX_INPUT_BYTES（上限超え）": {"EXTRACT_MAX_INPUT_BYTES": "268435457"},
+		"EXTRACT_CONCURRENCY":           {"EXTRACT_CONCURRENCY": "0"},
+		"EXTRACT_DAILY_LIMIT":           {"EXTRACT_DAILY_LIMIT": "-1"},
+		"heartbeat が stale 以上":          {"EXTRACT_HEARTBEAT_INTERVAL": "3m", "EXTRACT_STALE_AFTER": "2m"},
+	}
+	for name, extra := range cases {
+		t.Run(name, func(t *testing.T) {
+			m := valid()
+			for k, v := range extra {
+				m[k] = v
+			}
+			if _, err := Load(env(m)); err == nil {
+				t.Fatal("設定エラーになるはず")
+			}
+		})
+	}
+}

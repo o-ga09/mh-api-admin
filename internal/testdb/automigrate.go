@@ -44,7 +44,7 @@ func AutoMigrateAdmin(g *gorm.DB) error {
 	if err := guard(g); err != nil {
 		return err
 	}
-	if err := g.AutoMigrate(&model.AuditLog{}, &model.MediaAsset{}, &model.StagingItem{}); err != nil {
+	if err := g.AutoMigrate(&model.AuditLog{}, &model.MediaAsset{}, &model.StagingItem{}, &model.ExtractionJob{}); err != nil {
 		return fmt.Errorf("testdb: auto migrate admin tables: %w", err)
 	}
 	return nil
