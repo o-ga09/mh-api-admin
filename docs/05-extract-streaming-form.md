@@ -39,7 +39,7 @@
 - 動画は各候補にモデルが秒数（`timestampSec`）を出力させる。「今どこ」は最後に出た候補の秒数による近似（実際の読み取り位置ではない）。
 - 途中状態（進捗秒数・確定済みの項目・候補数）をジョブ行に間引いて保存（約 300ms）。Pod をまたいでも、再起動後も途中から再開できる。
   - 保存先は `extraction_job` の追加カラム `progress_sec`（double）/ `partial_result`（json）/ `progress_at`（datetime(3)）。テーブル定義は MH-API リポジトリが正（ADR-0009）で、マイグレーションは MH-API PR #353。このリポジトリでは `internal/model/admin.go` の `ExtractionJob` と `docs/04-migrations.md` の DDL を実装時に合わせる。
-- `GET /api/admin/extraction/jobs/{id}/events`（SSE）: ジョブ行を読み続けて差分を流す。イベントは `progress` / `candidate` / `done` / `failed`。`Last-Event-ID` で再開。15 秒ごとのハートビート。
+- `GET /api/admin/extraction/jobs/{id}/events`（SSE）: ジョブ行を読み続けて差分を流す。変化があるたびに、差分ではなくその時点の全状態を 1 イベントで送る（`progress` / `done` / `failed` / `error`。再接続しても最初の 1 件で追いつくので、`Last-Event-ID` は使わない）。15 秒ごとのハートビート、1 接続は最長 10 分。実装: PR #43。
 - 完了時の候補登録（ステージング）は現状のまま。`docs/api/openapi.yaml` を更新する。
 
 ### Next.js
@@ -50,5 +50,9 @@
 
 ## 未決事項
 
-- 候補 N のタブとステージング行の対応（完了前は仮の候補、完了後にステージング行の id へ置き換える）。
-- 動画の秒数・サムネイル（NiceToHave）をどこまで今回に含めるか。
+- 実際の Vertex AI と `route.go`（実験機能）・k3s の ingress で、SSE が逐次流れること（未確認）。
+- 候補ごとのサムネイル（NiceToHave）。動画プレビュー＋タイムコードは PR #43 で実装済み。
+
+## 決定済み（実装時）
+
+- 候補 N のタブとステージング行の対応: 完了後に、ジョブの候補（ステージング）を id の昇順で並べ、タブの順に対応づける。完了前は保存できない。
