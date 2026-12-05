@@ -108,17 +108,21 @@ const (
 // 候補を staging_item（job_id = このジョブの id の 10 進文字列）へ登録する。
 // テーブルは MH-API リポジトリの PR で追加する（ADR-0009。DDL 案は docs/04-migrations.md）。
 type ExtractionJob struct {
-	ID             uint64     `gorm:"column:id;primaryKey;autoIncrement"`
-	MediaID        uint64     `gorm:"column:media_id;not null;index:idx_extraction_job_media"` // 抽出元の素材（media_asset.id）
-	Resource       string     `gorm:"column:resource;size:64;not null"`                        // 抽出するデータ種別（Resource.Name）
-	Note           *string    `gorm:"column:note;size:500"`                                    // 抽出のヒント（プロンプトに添える）
-	Status         string     `gorm:"column:status;type:enum('uploaded','extracting','extracted','failed');not null;default:uploaded;index:idx_extraction_job_status,priority:1"`
-	Model          string     `gorm:"column:model;size:100;not null"`
-	Attempts       int        `gorm:"column:attempts;not null;default:0"` // 実行を開始した回数（再試行ボタン・回収を含む累計。1 回の実行内の自動再試行は数えない）
-	FailureReason  *string    `gorm:"column:failure_reason;size:1000"`
-	Candidates     int        `gorm:"column:candidates;not null;default:0"` // 登録した候補の数
-	InputTokens    *int64     `gorm:"column:input_tokens"`                  // 直近の実行の使用量（費用の目安）
-	OutputTokens   *int64     `gorm:"column:output_tokens"`
+	ID            uint64  `gorm:"column:id;primaryKey;autoIncrement"`
+	MediaID       uint64  `gorm:"column:media_id;not null;index:idx_extraction_job_media"` // 抽出元の素材（media_asset.id）
+	Resource      string  `gorm:"column:resource;size:64;not null"`                        // 抽出するデータ種別（Resource.Name）
+	Note          *string `gorm:"column:note;size:500"`                                    // 抽出のヒント（プロンプトに添える）
+	Status        string  `gorm:"column:status;type:enum('uploaded','extracting','extracted','failed');not null;default:uploaded;index:idx_extraction_job_status,priority:1"`
+	Model         string  `gorm:"column:model;size:100;not null"`
+	Attempts      int     `gorm:"column:attempts;not null;default:0"` // 実行を開始した回数（再試行ボタン・回収を含む累計。1 回の実行内の自動再試行は数えない）
+	FailureReason *string `gorm:"column:failure_reason;size:1000"`
+	Candidates    int     `gorm:"column:candidates;not null;default:0"` // 登録した候補の数
+	InputTokens   *int64  `gorm:"column:input_tokens"`                  // 直近の実行の使用量（費用の目安）
+	OutputTokens  *int64  `gorm:"column:output_tokens"`
+	// ストリーミング抽出の途中状態（docs/05-extract-streaming-form.md）。抽出中だけ書き、完了後は staging_item が正になる。
+	ProgressSec    *float64   `gorm:"column:progress_sec"`                  // 動画内で最後に読み取った位置（秒）
+	PartialResult  *string    `gorm:"column:partial_result;type:json"`      // 確定済みの項目・候補（JSON）
+	ProgressAt     *time.Time `gorm:"column:progress_at;type:datetime(3)"`  // 上記を最後に更新した時刻
 	HeartbeatAt    *time.Time `gorm:"column:heartbeat_at;type:datetime(3)"` // extracting の間、ワーカーが更新する。途絶えたジョブは再開する
 	StartedAt      *time.Time `gorm:"column:started_at;type:datetime(3);index:idx_extraction_job_started"`
 	FinishedAt     *time.Time `gorm:"column:finished_at;type:datetime(3)"`

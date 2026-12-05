@@ -46,13 +46,8 @@ func (v *Vertex) get(ctx context.Context) (*genai.Client, error) {
 	return c, nil
 }
 
-// Extract は素材を inline で渡し、出力を JSON スキーマ（response_json_schema）で縛って 1 回生成する。
-// 動画はフレームを切り出さずそのまま渡す（ADR-0004）。
-func (v *Vertex) Extract(ctx context.Context, in Input) (*Output, error) {
-	client, err := v.get(ctx)
-	if err != nil {
-		return nil, permanent("Vertex AI のクライアントを作れません。認証情報（GOOGLE_APPLICATION_CREDENTIALS）とプロジェクトの設定を確認してください", err)
-	}
+// request は Extract / ExtractStream が共通で使う生成リクエスト。
+func (v *Vertex) request(in Input) ([]*genai.Content, *genai.GenerateContentConfig) {
 	cfg := &genai.GenerateContentConfig{
 		SystemInstruction:  genai.NewContentFromText(in.Instruction, genai.RoleUser),
 		ResponseMIMEType:   "application/json",
@@ -65,16 +60,23 @@ func (v *Vertex) Extract(ctx context.Context, in Input) (*Output, error) {
 		genai.NewPartFromBytes(in.Media.Data, in.Media.ContentType),
 		genai.NewPartFromText(in.Prompt),
 	}, genai.RoleUser)}
+	return contents, cfg
+}
 
+// Extract は素材を inline で渡し、出力を JSON スキーマ（response_json_schema）で縛って 1 回生成する。
+// 動画はフレームを切り出さずそのまま渡す（ADR-0004）。
+func (v *Vertex) Extract(ctx context.Context, in Input) (*Output, error) {
+	client, err := v.get(ctx)
+	if err != nil {
+		return nil, permanent("Vertex AI のクライアントを作れません。認証情報（GOOGLE_APPLICATION_CREDENTIALS）とプロジェクトの設定を確認してください", err)
+	}
+	contents, cfg := v.request(in)
 	resp, err := client.Models.GenerateContent(ctx, v.cfg.Model, contents, cfg)
 	if err != nil {
 		return nil, classify(err)
 	}
 	if len(resp.Candidates) == 0 {
-		if pf := resp.PromptFeedback; pf != nil && pf.BlockReason != "" {
-			return nil, permanent(fmt.Sprintf("Vertex AI が入力をブロックしました（%s）", pf.BlockReason), nil)
-		}
-		return nil, transient("Vertex AI の応答に候補がありません", nil)
+		return nil, noCandidates(resp)
 	}
 	if fr := resp.Candidates[0].FinishReason; fr != "" && fr != genai.FinishReasonStop {
 		return nil, transient(fmt.Sprintf("Vertex AI の生成が途中で終了しました（%s）", fr), nil)
@@ -84,6 +86,60 @@ func (v *Vertex) Extract(ctx context.Context, in Input) (*Output, error) {
 		out.Usage = Usage{InputTokens: int64(u.PromptTokenCount), OutputTokens: int64(u.CandidatesTokenCount)}
 	}
 	return out, nil
+}
+
+// ExtractStream は Extract と同じ入力で、出力を逐次受け取りながら生成する。届くたびに、これまでの全文を onText へ渡す。
+func (v *Vertex) ExtractStream(ctx context.Context, in Input, onText func(text string)) (*Output, error) {
+	client, err := v.get(ctx)
+	if err != nil {
+		return nil, permanent("Vertex AI のクライアントを作れません。認証情報（GOOGLE_APPLICATION_CREDENTIALS）とプロジェクトの設定を確認してください", err)
+	}
+	contents, cfg := v.request(in)
+	var (
+		text         strings.Builder
+		usage        Usage
+		finish       genai.FinishReason
+		gotCandidate bool
+		last         *genai.GenerateContentResponse
+	)
+	for resp, err := range client.Models.GenerateContentStream(ctx, v.cfg.Model, contents, cfg) {
+		if err != nil {
+			return nil, classify(err)
+		}
+		last = resp
+		if len(resp.Candidates) > 0 {
+			gotCandidate = true
+			if fr := resp.Candidates[0].FinishReason; fr != "" {
+				finish = fr
+			}
+		}
+		if t := resp.Text(); t != "" {
+			text.WriteString(t)
+			if onText != nil {
+				onText(text.String())
+			}
+		}
+		if u := resp.UsageMetadata; u != nil {
+			usage = Usage{InputTokens: int64(u.PromptTokenCount), OutputTokens: int64(u.CandidatesTokenCount)}
+		}
+	}
+	if !gotCandidate {
+		if last == nil {
+			return nil, transient("Vertex AI の応答がありません", nil)
+		}
+		return nil, noCandidates(last)
+	}
+	if finish != "" && finish != genai.FinishReasonStop {
+		return nil, transient(fmt.Sprintf("Vertex AI の生成が途中で終了しました（%s）", finish), nil)
+	}
+	return &Output{Text: text.String(), Usage: usage}, nil
+}
+
+func noCandidates(resp *genai.GenerateContentResponse) error {
+	if pf := resp.PromptFeedback; pf != nil && pf.BlockReason != "" {
+		return permanent(fmt.Sprintf("Vertex AI が入力をブロックしました（%s）", pf.BlockReason), nil)
+	}
+	return transient("Vertex AI の応答に候補がありません", nil)
 }
 
 func thinkingLevel(s string) genai.ThinkingLevel {

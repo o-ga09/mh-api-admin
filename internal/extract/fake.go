@@ -33,6 +33,20 @@ func (f *Fake) Extract(ctx context.Context, in Input) (*Output, error) {
 	return f.Respond(ctx, in)
 }
 
+// ExtractStream は Extract の出力を 16 バイトずつ（UTF-8 の境界で）onText へ渡す。ストリーミングのテスト用。
+func (f *Fake) ExtractStream(ctx context.Context, in Input, onText func(text string)) (*Output, error) {
+	out, err := f.Extract(ctx, in)
+	if err != nil || onText == nil {
+		return out, err
+	}
+	rs := []rune(out.Text)
+	for i := 1; i <= len(rs); i += 4 {
+		onText(string(rs[:min(i, len(rs))]))
+	}
+	onText(out.Text)
+	return out, nil
+}
+
 // CallCount は呼び出し回数。
 func (f *Fake) CallCount() int {
 	f.mu.Lock()

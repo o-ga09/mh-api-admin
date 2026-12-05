@@ -2,6 +2,7 @@ package extract
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -351,4 +352,36 @@ func normalizePage(page, size int) service.Page[struct{}] {
 
 func invalid(field, msg string) *service.ValidationError {
 	return &service.ValidationError{Fields: []model.FieldError{{Field: field, Message: msg}}}
+}
+
+// Snapshot は進行中のジョブの今の状態（途中状態を含む）。登録フォームへ逐次反映する SSE が使う。
+type Snapshot struct {
+	Status        string // 保存された状態（uploaded / extracting / extracted / failed）
+	Attempts      int
+	FailureReason *string
+	ProgressSec   *float64
+	ProgressAt    *time.Time
+	Candidates    []PartialCandidate // 確定済みの項目。抽出が終わると空（候補はステージングが正）
+	Total         int                // 登録した候補の数（完了後）
+}
+
+// Snapshot は id のジョブの今の状態を返す。見つからなければ ErrNotFound。
+func (s *Service) Snapshot(ctx context.Context, id uint64) (*Snapshot, error) {
+	job, err := s.Jobs.Get(s.Conns.Read.WithContext(ctx), id)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, service.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	snap := &Snapshot{
+		Status: job.Status, Attempts: job.Attempts, FailureReason: job.FailureReason,
+		ProgressSec: job.ProgressSec, ProgressAt: job.ProgressAt, Total: job.Candidates, Candidates: []PartialCandidate{},
+	}
+	if job.PartialResult != nil && job.Status == model.JobExtracting {
+		if err := json.Unmarshal([]byte(*job.PartialResult), &snap.Candidates); err != nil {
+			return nil, fmt.Errorf("decode partial result of job %d: %w", id, err)
+		}
+	}
+	return snap, nil
 }

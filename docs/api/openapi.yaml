@@ -571,6 +571,30 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /api/admin/extraction/jobs/{id}/events:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      operationId: streamExtractionJob
+      tags: [extraction]
+      summary: 抽出ジョブの途中状態を SSE で流す
+      description: |
+        `text/event-stream`。ジョブ行に変化があるたびに、その時点の全状態を 1 イベントで送る（差分ではないので、再接続しても最初の 1 件で追いつく）。
+        - `progress`: 待機・抽出中。`candidates` に、モデルの出力のうち値が閉じた（確定した）項目だけを持つ。`progressSec` は動画の抽出で最後に出た候補の動画内の位置（秒。実際の解析位置ではない）
+        - `done`: 抽出済み。登録した候補は `GET /staging?jobId=` が正（`total` は件数）。送ったら閉じる
+        - `failed`: 失敗。`failureReason` に理由。送ったら閉じる
+        - `error`: 進捗を読めなかった。送ったら閉じる
+
+        変化が無い間は 15 秒ごとに `: keep-alive` のコメント行を送る。1 回の接続は最長 10 分で閉じる（クライアントは再接続するか、`GET /extraction/jobs/{id}` のポーリングへ戻る）。
+      responses:
+        "200":
+          description: SSE のストリーム
+          content:
+            text/event-stream:
+              schema: { $ref: "#/components/schemas/ExtractionJobEvent" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /api/admin/extraction/jobs/{id}/retry:
     parameters:
       - $ref: "#/components/parameters/id"
@@ -880,6 +904,25 @@ components:
         uploaded = 待機、extracting = 抽出中、extracted = レビュー待ち（候補を登録済み）、failed = 失敗。
         registered / rejected は候補が全件レビュー済みになったあとの結果（1 件以上を本番へ反映 = registered、全件却下 = rejected）で、
         ステージングの状態から導く（DB には保存しない）。
+    ExtractionJobEvent:
+      type: object
+      description: SSE の `data:` の JSON（イベント名は progress / done / failed）
+      required: [status, attempts, progressSec, candidates, total, failureReason]
+      properties:
+        status: { type: string, enum: [uploaded, extracting, extracted, failed] }
+        attempts: { type: integer }
+        progressSec: { type: [number, "null"], description: 動画内で最後に読み取った位置（秒） }
+        candidates:
+          type: array
+          items:
+            type: object
+            required: [fields, closed, sec]
+            properties:
+              fields: { type: object, additionalProperties: true, description: 値が閉じた項目だけ（API 名 → 値） }
+              closed: { type: boolean, description: この候補の出力が終わった }
+              sec: { type: [number, "null"] }
+        total: { type: integer, description: 登録した候補の数（done のとき） }
+        failureReason: { type: [string, "null"] }
     ExtractionJob:
       type: object
       properties:

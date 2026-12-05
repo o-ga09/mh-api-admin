@@ -72,6 +72,19 @@ func SchemaFor(res *model.Resource) map[string]any {
 	}
 }
 
+// WithTimestamp は動画の抽出用に、各候補へ動画内の位置（秒。TimestampField）を出力させるスキーマにして返す。
+// 登録フォームに「今どこを読んでいるか」を出すための値で、候補の項目ではない（Parse が取り除く）。
+func WithTimestamp(schema map[string]any) map[string]any {
+	cands := schema["properties"].(map[string]any)["candidates"].(map[string]any)
+	item := cands["items"].(map[string]any)
+	props := item["properties"].(map[string]any)
+	props[TimestampField] = map[string]any{"type": "number", "description": "この候補が映っている動画内の位置（秒）。小数可"}
+	return schema
+}
+
+// TimestampInstruction は WithTimestamp とセットで Instruction に足す指示。
+const TimestampInstruction = "\n- 候補ごとに、その情報が映っている動画内の位置（秒）を " + TimestampField + " に入れる。動画の先頭から順に、見つけた順に出力する"
+
 // Instruction はモデルへのシステム指示。
 func Instruction(res *model.Resource) string {
 	return "あなたはゲーム「モンスターハンター」のデータベースを整備する担当です。" +
@@ -127,6 +140,7 @@ func Parse(text string) ([]map[string]any, error) {
 		if err := d.Decode(&m); err != nil || m == nil {
 			return nil, fmt.Errorf("candidate %d is not an object", i)
 		}
+		delete(m, TimestampField)
 		cands = append(cands, m)
 	}
 	return cands, nil

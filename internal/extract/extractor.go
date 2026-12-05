@@ -45,6 +45,13 @@ type Extractor interface {
 	Model() string
 }
 
+// StreamExtractor は出力を逐次受け取れる Extractor。onText には、これまでに届いた出力の全文（累積）を渡す。
+// ワーカーは StreamExtractor なら途中状態（確定した項目）をジョブに保存し、登録フォームへ逐次反映できるようにする。
+type StreamExtractor interface {
+	Extractor
+	ExtractStream(ctx context.Context, in Input, onText func(text string)) (*Output, error)
+}
+
 // Fetcher は素材の実体（R2 のオブジェクト）を取得する。max バイトを超えるときは ErrTooLarge を返す。
 type Fetcher interface {
 	Fetch(ctx context.Context, key string, max int64) ([]byte, error)
