@@ -2,7 +2,7 @@
 
 MH-API Admin（MH-API のオーナー専用管理画面）のドキュメントの置き場所と索引。配置は TaviNikkiy の docs に合わせ、種類ごとに1か所へまとめる。設計判断は ADR（MADR 4.0）に残す。
 
-> 状態: **ドラフト**。決定済みの論点は [99-open-questions.md](99-open-questions.md)（未解決なし）、実装前に確認する事実は [03-pre-implementation-checklist.md](03-pre-implementation-checklist.md) にある。
+> 状態: **ドラフト**（実装は進行中。本番は自宅 k3s クラスタ上のコンテナで動かす。[ADR-0008](adr/0008-run-on-k3s-instead-of-vercel.md)）。決定済みの論点は [99-open-questions.md](99-open-questions.md)（未解決なし）、実装前に確認する事実は [03-pre-implementation-checklist.md](03-pre-implementation-checklist.md) にある。
 
 ## 構成
 
@@ -12,9 +12,11 @@ docs/
 ├── 01-requirements.md     要求・要件（背景、目的、ユーザー、機能要件、非機能要件、スコープ外）
 ├── 02-spec.md             仕様たたき台（画面一覧、データフロー、抽出フロー、ヘルス項目）
 ├── 03-pre-implementation-checklist.md  実装前に確認する事実のチェックリスト
-├── 04-migrations.md       マイグレーション（本番のテーブルは MH-API で管理。テストは AutoMigrate、GRANT）
+├── 04-migrations.md       マイグレーション（本番のテーブルは MH-API の PR で管理。テストは AutoMigrate、GRANT）
 ├── 99-open-questions.md   未解決事項（現在なし）と解決済みの一覧
-└── adr/                   設計判断の記録（MADR 4.0）
+├── api/                   管理画面 API の仕様（openapi.yaml）と実装の構成（README.md）
+├── screenshots/          画面のスクリーンショット（`node scripts/screenshots.mjs` で生成）
+└── adr/                   設計判断の記録（MADR 4.0。0001 は 0008 に、0007 は 0009 に置き換えられた）
     ├── README.md          一覧と書き方
     └── NNNN-*.md
 ```

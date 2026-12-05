@@ -1,5 +1,5 @@
 ---
-status: "accepted"
+status: "accepted (到達経路の部分は ADR-0008 が置き換え)"
 date: 2026-12-03
 decision-makers: o-ga09
 ---
@@ -87,3 +87,4 @@ Chosen option: "本番 MySQL に Cloudflare Tunnel + Access サービストー�
 
 - [01-requirements.md](../01-requirements.md) 非機能要件
 - infra: https://github.com/o-ga09/infra（`manifests/mysql`, `manifests/mh-api`, `manifests/cloudflared`）
+- 2026-12-05: 到達経路（Cloudflare Tunnel + Access のサービストークン）と、Vercel の環境変数に資格情報を置く前提は、[ADR-0008](0008-run-on-k3s-instead-of-vercel.md) で置き換えた。アプリが自宅 k3s クラスタ内で動くため、MySQL（`mysql.mysql.svc.cluster.local:3306`）へ直接つなぐ。Read / Write の接続分離、DDL 権限を持たせない、論理削除、バリデーションを管理画面側に持つ判断は有効。本文の「管理画面専用のテーブルも MH-API 側のマイグレーションで作る」は [ADR-0009](0009-migrations-managed-in-mh-api-repo.md)

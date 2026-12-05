@@ -73,3 +73,4 @@ Chosen option: "Vertex AI で抽出し、ステージングでオーナーが承
 ## More Information
 
 - [02-spec.md](../02-spec.md) §4 抽出フロー
+- 2026-12-05: 実行基盤は Vercel から自宅 k3s クラスタに変わった（[ADR-0008](0008-run-on-k3s-instead-of-vercel.md)）。本文の「関数の実行時間などの制限」は Vercel の関数の制限を指しており、k3s 上では Vercel の制限はない。同期で実装するか、プロセス内・別 Job の非同期にするかは、Vertex AI の実装（Issue #15）の時点で決める。Vertex AI の抽出とジョブ管理は未実装（ステージングの手動登録 API と、R2 の署名付き URL の発行までが実装済み）。ステージングの置き場を「別スキーマ」とした点は、本番の `ADMIN_DB_NAME` が `DB_NAME` と同じ `mh-api-db` のため、[ADR-0009](0009-migrations-managed-in-mh-api-repo.md) の「要確認」に移した
