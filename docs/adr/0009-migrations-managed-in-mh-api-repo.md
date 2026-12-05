@@ -43,8 +43,8 @@ Chosen option: "本番のテーブルはすべて MH-API リポジトリの PR �
 ### 要確認（コードから確認できない）
 
 - **管理画面専用テーブルを MH-API 側へ追加する PR は未作成**（[04-migrations.md](../04-migrations.md)）。本番にテーブルが無いと、ステージング・監査・素材の API は動かない
-- **管理画面専用スキーマを別にする方針と、本番の設定が食い違っている**: ADR-0004・旧 ADR-0007 は「MH-API 本体とは別のスキーマ」としたが、本番の `ADMIN_DB_NAME` は `DB_NAME` と同じ `mh-api-db`。`mh-api-db` に `audit_log` / `staging_item` / `media_asset` が作られることになる。意図した変更か、別スキーマ（例: `mh_admin`）にするかを決める（決定したら本 ADR を更新する）。MH-API 本体に同名のテーブルがないかも確認する
-- 上の場合の GRANT（Read / Write ユーザーの権限対象）
+- ~~管理画面専用スキーマを別にする方針と、本番の設定の食い違い~~ → 解消済み。管理画面専用テーブルは MH-API 本体と同じ DB（`mh-api-db`）に置く（本番の設定が正。[ADR-0010](0010-admin-tables-in-mh-api-database.md)）。管理画面専用テーブル名が MH-API 本体のテーブルと衝突しないかは要確認（ADR-0010、チェックリスト）
+- Read / Write ユーザーの GRANT（同一 DB 内のテーブル単位。ADR-0010）
 
 ### Consequences
 

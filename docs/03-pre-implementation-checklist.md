@@ -11,8 +11,8 @@
 ### DB・マイグレーション
 
 - [ ] **管理画面専用テーブルを MH-API リポジトリへ追加する PR**: `audit_log` / `staging_item` / `media_asset`（定義の元は `internal/model/admin.go`）。本番にテーブルが無いと、ステージング・監査・素材の API は動かない。ヘルス履歴のテーブルは、保存先と保持期間を決めてから（[04-migrations.md](04-migrations.md)）
-- [ ] **`ADMIN_DB_NAME` と `DB_NAME` が同じ（`mh-api-db`）でよいか**: 本番の Deployment は両方 `mh-api-db`。ADR-0004 は「管理画面専用の別スキーマ」としていた。別スキーマにするなら `ADMIN_DB_NAME` を変える（infra）。同じにするなら MH-API 本体のテーブルと名前が衝突しないことを確認し、ADR-0009 に結論を書く
-- [ ] **Read / Write ユーザーの作成と GRANT**: `internal/testdb/grants.sql.tmpl` の手順（[04-migrations.md](04-migrations.md)）で作成済みか。権限対象を MH-API の DB（と管理画面専用の DB）に限る。作成済みかは SealedSecret の中身のため、このリポジトリからは確認できない
+- [ ] **管理画面専用テーブル名が MH-API 本体のテーブルと衝突しないか**: 管理画面専用テーブルは MH-API 本体と同じ DB（`mh-api-db`）に置く（解決済み。[ADR-0010](adr/0010-admin-tables-in-mh-api-database.md)）。名前は `audit_log` / `staging_item` / `media_asset` でプレフィックスなどの命名規則がない。本番に同名のテーブルがないこと、MH-API 本体が将来同名を使わないことを確認し、必要ならプレフィックスを付けるか決める（決め打ちしない）
+- [ ] **Read / Write ユーザーの作成と GRANT**: `internal/testdb/grants.sql.tmpl` の手順（[04-migrations.md](04-migrations.md)）で作成済みか。同一 DB 内のテーブル単位の GRANT（Read は SELECT のみ。Write は MH-API 本体のテーブルと管理画面専用テーブルへの SELECT / INSERT / UPDATE）にする。雛形 `grants.sql.tmpl` は `db.*` 単位の GRANT のため、テーブル単位に直すか要確認。作成済みかは SealedSecret の中身のため、このリポジトリからは確認できない
 - [ ] **本番の実スキーマ**: 調べたのは MH-API の `db/migrations` のみ。本番 MySQL の実スキーマと突き合わせる（Issue #10 はクローズ済みだが、結果は docs に反映されていない）
   - [ ] 列名の誤字 `weapon.rarerity` / `weapon.shapness`、`part.decription`、`weakness.aprt_id`: API では直した名前（`rarity` / `sharpness` / `description` / `part_id`）で受け渡す設計になっている（[openapi.yaml](api/openapi.yaml)）。画面の表示名との対応を [02-spec.md](02-spec.md) §3.1 に反映する
   - [ ] migration にない列・テーブルが本番にないか確認する
@@ -20,7 +20,7 @@
 ### ヘルス（Issue #16。未実装）
 
 - [ ] **Pod / Deployment の状態を取る ServiceAccount と RBAC**: クラスタ内の読み取り専用 ServiceAccount で取得できる（オーナー確認）。`mh-api` namespace の Pod / Deployment の get / list だけを許す Role / RoleBinding を infra に定義する。結果を [02-spec.md](02-spec.md) §5 に反映する
-- [ ] **定期取得の仕組み**: Vercel Cron の代わりに、アプリ内のスケジューラか、CronJob のどちらにするか（5 分間隔を想定）。履歴の保存先（管理画面専用スキーマ）と保持期間
+- [ ] **定期取得の仕組み**: Vercel Cron の代わりに、アプリ内のスケジューラか、CronJob のどちらにするか（5 分間隔を想定）。履歴の保存先（管理画面専用テーブル。MH-API 本体と同じ DB）と保持期間
 
 ### Vertex AI（Issue #15。未実装）
 
@@ -60,6 +60,7 @@
 | MH-API が実際に接続している DB の実体 | 本番の `DB_NAME` は `mh-api-db`、ホストは `mysql.mysql.svc.cluster.local:3306`（infra のマニフェスト） |
 | マイグレーションの実行方法 | このリポジトリでは持たない。MH-API の PR で管理（[ADR-0009](adr/0009-migrations-managed-in-mh-api-repo.md)）。GRANT の手順は [04-migrations.md](04-migrations.md) |
 | 管理画面専用のテーブル定義（ステージング・監査・素材） | `internal/model/admin.go` に実装済み |
+| 管理画面専用テーブルの置き場（別スキーマか同一 DB か） | MH-API 本体と同じ DB（`mh-api-db`）。本番の設定が正（[ADR-0010](adr/0010-admin-tables-in-mh-api-database.md)） |
 
 ## スコープ外（確認不要）
 

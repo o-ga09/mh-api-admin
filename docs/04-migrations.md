@@ -7,7 +7,7 @@
 | 対象 | 正の置き場 | 適用 |
 |---|---|---|
 | MH-API 本体のテーブル | MH-API リポジトリの `db/migrations` | MH-API 側の運用（このリポジトリからは確認できない） |
-| 管理画面専用のテーブル（ステージング・監査・メディア。ヘルス履歴は未定） | MH-API リポジトリの PR（本番）。`internal/model/admin.go` の GORM モデル（テスト・ローカル） | 本番: MH-API 側の運用。テスト・ローカル: `AutoMigrate`（`internal/testdb`。本番には実行しない） |
+| 管理画面専用のテーブル（ステージング・監査・メディア。ヘルス履歴は未定。MH-API 本体と同じ DB に置く。[ADR-0010](adr/0010-admin-tables-in-mh-api-database.md)） | MH-API リポジトリの PR（本番）。`internal/model/admin.go` の GORM モデル（テスト・ローカル） | 本番: MH-API 側の運用。テスト・ローカル: `AutoMigrate`（`internal/testdb`。本番には実行しない） |
 | Read / Write ユーザーと権限 | `internal/testdb/grants.sql.tmpl`（雛形） | 本番: 管理者が手で実行 |
 
 ## テーブルの定義
@@ -23,7 +23,8 @@
 
 Read / Write ユーザーの作成と権限付与はパスワードを含むため、Git には入れない。管理者が一度実行する（再実行しても安全。`ALTER USER` でパスワードを更新できる）。
 
-1. `internal/testdb/grants.sql.tmpl` を手元にコピーし、`__DB__`（MH-API の DB 名）、`__ADMIN_DB__`、`__READ_USER__` / `__READ_PASSWORD__`、`__WRITE_USER__` / `__WRITE_PASSWORD__`、`__HOST__` を置換する（パスワードはコマンドラインやシェル履歴に残さない）
+1. `internal/testdb/grants.sql.tmpl` を手元にコピーし、`__DB__`（MH-API の DB 名）、`__ADMIN_DB__`（本番は `__DB__` と同じ値）、`__READ_USER__` / `__READ_PASSWORD__`、`__WRITE_USER__` / `__WRITE_PASSWORD__`、`__HOST__` を置換する（パスワードはコマンドラインやシェル履歴に残さない）
+   - 権限は同一 DB 内のテーブル単位が方針（Read は SELECT のみ。Write は MH-API 本体のテーブルと管理画面専用テーブルへの SELECT / INSERT / UPDATE。ADR-0010）。雛形は `db.*` 単位の GRANT なので、テーブル単位に直すかは要確認
 2. **管理画面専用のテーブルが先に必要**（GRANT の対象。MH-API の PR によるテーブルの追加の後に実行する）
 3. DDL・GRANT 権限のあるユーザーで `mysql` に流す。置換後のファイルは使ったら消す
 4. Read / Write の資格情報は、infra の SealedSecret `mh-api-admin-secret`（`DB_READ_USER` / `DB_READ_PASSWORD` / `DB_WRITE_USER` / `DB_WRITE_PASSWORD`）にだけ置く
@@ -31,5 +32,5 @@ Read / Write ユーザーの作成と権限付与はパスワードを含むた�
 ## 未確認事項（要確認）
 
 - 管理画面専用のテーブルを MH-API 側へ追加する PR は未作成
-- 本番の `ADMIN_DB_NAME` は `DB_NAME` と同じ `mh-api-db`（infra のマニフェスト）。管理画面専用テーブルを MH-API の DB に置くのか、別スキーマにするのかを決める（GRANT の `__ADMIN_DB__` もこれに従う）。MH-API 本体に同名のテーブルがないかの確認を含む
+- 管理画面専用テーブルは MH-API 本体と同じ DB（`mh-api-db`）に置く（解決済み。本番の `ADMIN_DB_NAME` = `DB_NAME`。ADR-0010）。名前（`audit_log` / `staging_item` / `media_asset`）が MH-API 本体のテーブルと衝突しないか、プレフィックスを付けるかは要確認
 - MH-API 側でのテーブルの適用方法（PreSync Job など）

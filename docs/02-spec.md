@@ -77,10 +77,10 @@
 
 最低限の定義はオーナー承認済み（2026-12-03）。
 
-- 書き込み操作ごとに、次を管理画面専用スキーマの監査テーブルに記録する: 日時、操作者（Google アカウント）、対象テーブル、主キー、操作種別（作成 / 更新 / 削除）
+- 書き込み操作ごとに、次を管理画面専用テーブル（`audit_log`。MH-API 本体と同じ DB）に記録する: 日時、操作者（Google アカウント）、対象テーブル、主キー、操作種別（作成 / 更新 / 削除）
 - 変更前後の値（差分）は取らない
 - 差分の記録、抽出結果の承認操作の詳細などへの拡張は将来の課題
-- 監査テーブルは MH-API 本体のスキーマには置かない（ステージングと同じ管理画面専用スキーマ）
+- 監査テーブルは、ステージングなどの管理画面専用テーブルと同じく MH-API 本体と同じ DB に置く。定義は MH-API 本体の PR で管理する（[ADR-0010](adr/0010-admin-tables-in-mh-api-database.md)、[ADR-0009](adr/0009-migrations-managed-in-mh-api-repo.md)）
 
 ## 4. 抽出フロー
 
@@ -99,7 +99,7 @@
            元素材と候補を並べて表示 → オーナーが修正
                     │
         ▼
-  [ステージング]（MySQL 内の管理画面専用スキーマ）
+  [ステージング]（MH-API 本体と同じ DB 内の管理画面専用テーブル）
    承認 / 却下
         │ 承認
         ▼
@@ -115,7 +115,7 @@
 - ジョブ: id、素材の R2 キー、素材の種類（画像 / 動画）、対象テーブル（下記）、状態、使用モデル（`gemini-4-hydrogen`）、作成日時
 - 抽出対象テーブル: 最初から §3.1 の全データ種別（monster, item, field, product, part, music, tribe, weakness, ranking, weapon, skill / skill_level, armor ほか）に対応する（[ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md)）。素材ごとの JSON スキーマは、実装時に DB テーブル（`db/migrations`）から導出する
 - 候補: ジョブ id、抽出した JSON、修正後の JSON、検証エラー
-- ステージングの保存先は、同じ MySQL サーバー内の管理画面専用スキーマ（[ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md)）。テーブル定義は `internal/model/admin.go`（`staging_item` / `audit_log` / `media_asset`）。監査ログの保存先は同じ管理画面専用スキーマ（§3.3）。**本番の設定は `ADMIN_DB_NAME` が `DB_NAME` と同じ `mh-api-db` で、別スキーマになっていない。要確認（[ADR-0009](adr/0009-migrations-managed-in-mh-api-repo.md)）**
+- ステージングの保存先は、MH-API 本体と同じ DB 内の管理画面専用テーブル（[ADR-0010](adr/0010-admin-tables-in-mh-api-database.md)。別スキーマ案は取り消し。ADR-0004）。承認時のステージングから本番テーブルへの反映・状態更新・監査ログは、同じ DB なので同一トランザクションでできる。テーブル定義は `internal/model/admin.go`（`staging_item` / `audit_log` / `media_asset`）。監査ログの保存先は同じ DB の `audit_log`（§3.3）。管理画面専用テーブル名に命名規則（プレフィックス）はなく、MH-API 本体のテーブルとの衝突は要確認（ADR-0010）
 - 手入力の CRUD はステージングを通さず、確認ダイアログ（差分表示）のみで書き込む
 
 ### 4.3 登録時の検証
@@ -146,7 +146,7 @@
 - 判定: 最小限では 正常 / 異常 の2段階。「遅い（しきい値超え）」の3段階目としきい値は後続フェーズ
 - 取得: k3s 上のサーバーが定期的（5 分間隔を想定）に状態を取得し、結果を保存して画面に出す。Vercel Cron は使わない（[ADR-0008](adr/0008-run-on-k3s-instead-of-vercel.md)）。定期実行の仕組み（アプリ内のスケジューラか CronJob か）は未決定。通知は行わない（画面表示のみ）
 - 実装状況: `GET /api/admin/health` が DB の疎通（`SELECT 1`、状態・応答時間）だけ返す。API 死活・R2・Pod 状態・履歴は未実装（Issue #16）で、画面は「未接続」と固定のモック値を表示する
-- 履歴: 取得結果は管理画面専用スキーマに保存する（本番の MH-API スキーマには混ぜない）。保持期間は実装時に決める
+- 履歴: 取得結果は管理画面専用テーブルに保存する（MH-API 本体と同じ DB。テーブルは未定。MH-API の PR で追加する）。保持期間は実装時に決める
 - Pod / Deployment の状態は、クラスタ内の読み取り専用 ServiceAccount で Kubernetes API から取得できる（オーナー確認）。ServiceAccount と RBAC（`mh-api` namespace の Pod / Deployment の get / list のみ）の定義は infra 側で、未作成（[実装前チェックリスト](03-pre-implementation-checklist.md)）。Prometheus の `up` は代替案
 
 ## 6. 認証・認可
@@ -163,7 +163,7 @@
 |---|---|---|
 | 認証（Auth.js） | `AUTH_SECRET`、`AUTH_GOOGLE_ID`、`AUTH_GOOGLE_SECRET`、`AUTH_URL`、`AUTH_TRUST_HOST` | `AUTH_URL=https://admin.mh-api.com` と `AUTH_TRUST_HOST=true` は Deployment の値、他は SealedSecret |
 | 認証（署名・許可リスト） | `AUTH_SHARED_SECRET`（32 文字以上）、`ALLOWED_EMAILS` / `ALLOWED_SUBS`（どちらか必須）、`AUTH_MAX_SKEW`（既定 5m） | SealedSecret（本番は `ALLOWED_EMAILS` のみ設定されている） |
-| DB | `DB_HOST`、`DB_PORT`、`DB_NAME`、`ADMIN_DB_NAME`（既定 `mh_admin`）、`DB_READ_USER` / `DB_READ_PASSWORD`、`DB_WRITE_USER` / `DB_WRITE_PASSWORD`、`DB_TLS`（既定 false）、`DB_READ_MAX_CONNS` / `DB_WRITE_MAX_CONNS` / `DB_CONN_MAX_LIFETIME` | ホスト・DB 名は Deployment の値（`mysql.mysql.svc.cluster.local`、`mh-api-db`）、ユーザー・パスワードは SealedSecret。Cloudflare Access のサービストークンは使わない |
+| DB | `DB_HOST`、`DB_PORT`、`DB_NAME`、`ADMIN_DB_NAME`（既定 `mh_admin`。本番は `DB_NAME` と同じ値）、`DB_READ_USER` / `DB_READ_PASSWORD`、`DB_WRITE_USER` / `DB_WRITE_PASSWORD`、`DB_TLS`（既定 false）、`DB_READ_MAX_CONNS` / `DB_WRITE_MAX_CONNS` / `DB_CONN_MAX_LIFETIME` | ホスト・DB 名は Deployment の値（`mysql.mysql.svc.cluster.local`、`mh-api-db`）、ユーザー・パスワードは SealedSecret。Cloudflare Access のサービストークンは使わない |
 | R2 | `R2_ACCOUNT_ID`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`R2_BUCKET`（既定 `mh-api-admin-media`）、`R2_UPLOAD_URL_TTL`、`R2_VIEW_URL_TTL`、`R2_MAX_IMAGE_BYTES`、`R2_MAX_VIDEO_BYTES` | 接続情報 3 つは SealedSecret。3 つとも空なら素材の API は 503 |
 | 管理 API の呼び出し | `ADMIN_API_BASE_URL`、`ADMIN_API_TIMEOUT_MS`（既定 15000） | `http://127.0.0.1:3000`（同じ Pod）|
 | 開発 | `NEXT_PUBLIC_API_MOCKING=enabled`（MSW。本番ビルドでは無効）、`TEST_MYSQL_ADDR` / `TEST_MYSQL_ROOT_PASSWORD`（go test） | — |

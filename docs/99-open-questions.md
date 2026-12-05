@@ -10,8 +10,8 @@
 |---|---|---|---|
 | Q1 | 動画のフレーム抽出方式 | Vertex AI（Gemini）に動画をそのまま渡す。フレームは切り出さない | [ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md) |
 | Q2 | ヘルス通知手段 | 通知は不要。画面表示のみ。定期実行は 5 分間隔を想定し、Vercel Cron ではなく k3s 上のサーバーで行う（[ADR-0008](adr/0008-run-on-k3s-instead-of-vercel.md)。仕組みは未決定）。通知手段（Slack 等）は作らない（スコープ外） | [02-spec.md](02-spec.md) §5, [01-requirements.md](01-requirements.md) F2-6・スコープ外 |
-| Q3 | 書き込みの監査ログ | 最低限で決定、拡張は将来。日時・操作者（Google アカウント）・対象テーブル・主キー・操作種別を、管理画面専用スキーマの監査テーブルに記録する。差分は取らない | [02-spec.md](02-spec.md) §3.3 |
-| Q4 | ステージング承認の要否 | 抽出結果は承認を挟む。置き場は同じ MySQL サーバー内の管理画面専用の別スキーマ。手入力の CRUD は確認ダイアログのみ | [ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md) |
+| Q3 | 書き込みの監査ログ | 最低限で決定、拡張は将来。日時・操作者（Google アカウント）・対象テーブル・主キー・操作種別を、管理画面専用テーブル（`audit_log`。MH-API 本体と同じ DB）に記録する。差分は取らない | [02-spec.md](02-spec.md) §3.3 |
+| Q4 | ステージング承認の要否 | 抽出結果は承認を挟む。置き場は MH-API 本体と同じ DB 内の管理画面専用テーブル（当初は別スキーマ案。2026-12-05 に取り消し。ADR-0010）。手入力の CRUD は確認ダイアログのみ | [ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md)、[ADR-0010](adr/0010-admin-tables-in-mh-api-database.md) |
 | Q5 | ORM / DB クライアント | Go + GORM。Next.js は UI、DB アクセスは Go の関数 | [ADR-0006](adr/0006-db-access-via-go-gorm-functions.md) |
 | Q6 | Read / Write 接続の分離 | DB ユーザーを読み取り専用と書き込み用に分ける。通常は読み取り専用、書き込み時だけ書き込み用 | [ADR-0003](adr/0003-direct-production-mysql-access.md) |
 | Q9 | ヘルス取得対象 | 最小限: API の死活・応答時間、DB（MySQL）接続可否、R2 到達可否、`mh-api` の Pod / Deployment の正常 / 異常。Vertex AI の状態・詳細メトリクスは後続フェーズ。Pod の状態はクラスタ内の読み取り専用 ServiceAccount で取得する（RBAC は未作成。実装前チェックリスト） | [02-spec.md](02-spec.md) §5 |

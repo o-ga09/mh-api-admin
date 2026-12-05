@@ -61,7 +61,7 @@ Chosen option: "Next.js アプリごと自宅 k3s クラスタにコンテナで
 * Bad, because 自宅サーバーとクラスタの運用（イメージのビルド、デプロイ、障害対応）が増え、自宅の回線・電源に可用性が依存する
 * Bad, because `route.go` は実験機能のままで、Next.js の更新で仕様が変わるリスクが残る（ADR-0006）
 * Bad, because 公開 URL（`admin.mh-api.com`）がインターネットに到達しうる以上、非公開はアプリの認証に依存する点は ADR-0001 と同じ。外部からの経路（Cloudflare Tunnel か、Cloudflare Access などの前段）は infra 側の設定で、このリポジトリからは確認できない（要確認）
-* Bad, because 本番の `ADMIN_DB_NAME` が `DB_NAME` と同じ `mh-api-db` になっている。管理画面専用スキーマを別にする前提（ADR-0004、旧 ADR-0007）と食い違う。扱いは [ADR-0009](0009-migrations-managed-in-mh-api-repo.md)
+* Good, because 本番の `ADMIN_DB_NAME` は `DB_NAME` と同じ `mh-api-db`（設計どおり。管理画面専用テーブルは MH-API 本体と同じ DB に置く。[ADR-0010](0010-admin-tables-in-mh-api-database.md)）。別スキーマにする前提だった ADR-0004 などの記述は取り消した
 
 ### Confirmation
 

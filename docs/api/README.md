@@ -27,7 +27,7 @@ internal/handler    net/http と Echo v5 のアダプタ（Handle、Validator、
 internal/middleware echo.MiddlewareFunc の共通スタック（リクエスト ID・復旧・ログ・本文サイズ制限・HMAC 署名認証 + 許可リスト）
 internal/config     環境変数からの設定
 internal/db         Read / Write の 2 つの GORM 接続
-internal/model      データ種別の定義（15 テーブル）・検証・管理画面専用スキーマのモデル
+internal/model      データ種別の定義（15 テーブル）・検証・管理画面専用テーブル（ステージング・監査・素材）のモデル
 internal/repository GORM でのテーブル操作（接続は呼び出し側が渡す）
 internal/service    検証 + トランザクション + 監査ログ（Echo に依存しない）
 internal/audit      監査ログの記録
@@ -78,4 +78,4 @@ TEST_MYSQL_ADDR=127.0.0.1:33306 TEST_MYSQL_ROOT_PASSWORD=root go test ./internal
 npm run lint && npm run build                       # route.go のビルドも含む
 ```
 
-MySQL を使うテストは、テストごとに使い捨てのスキーマとユーザーを作る。MH-API のテーブルは `internal/model` から作る GORM モデルへの `AutoMigrate`（MH-API の migration のコピーは持たない。制約は [internal/testdb/README.md](../../internal/testdb/README.md)）、管理画面専用スキーマも `internal/model/admin.go` の GORM モデルへの `AutoMigrate` で作り（`migrations/` と `cmd/migrate` は削除済み。[ADR-0009](../adr/0009-migrations-managed-in-mh-api-repo.md)）、Read / Write ユーザーで接続する。終了時に削除する。**本番には接続しない**（接続先は `TEST_MYSQL_ADDR` のみ）。`AutoMigrate` は本番に実行せず、`internal/testdb` に閉じている（`guard_test.go`）。
+MySQL を使うテストは、テストごとに使い捨てのスキーマとユーザーを作る。MH-API のテーブルは `internal/model` から作る GORM モデルへの `AutoMigrate`（MH-API の migration のコピーは持たない。制約は [internal/testdb/README.md](../../internal/testdb/README.md)）、管理画面専用テーブルも `internal/model/admin.go` の GORM モデルへの `AutoMigrate` で作り（`migrations/` と `cmd/migrate` は削除済み。[ADR-0009](../adr/0009-migrations-managed-in-mh-api-repo.md)）、Read / Write ユーザーで接続する。終了時に削除する。**本番には接続しない**（接続先は `TEST_MYSQL_ADDR` のみ）。`AutoMigrate` は本番に実行せず、`internal/testdb` に閉じている（`guard_test.go`）。
