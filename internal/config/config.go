@@ -168,8 +168,8 @@ func Load(getenv func(string) string) (Config, error) {
 	if len(cfg.Auth.SharedSecret) > 0 && len(cfg.Auth.SharedSecret) < 32 {
 		errs = append(errs, errors.New("AUTH_SHARED_SECRET must be at least 32 characters"))
 	}
-	if !validIdent(cfg.DB.Name) || !validIdent(cfg.DB.AdminName) {
-		errs = append(errs, errors.New("DB_NAME and ADMIN_DB_NAME must match [A-Za-z0-9_]+"))
+	if !validDBName(cfg.DB.Name) || !validDBName(cfg.DB.AdminName) {
+		errs = append(errs, errors.New("DB_NAME and ADMIN_DB_NAME must match [A-Za-z0-9_][A-Za-z0-9_-]*"))
 	}
 	if err := errors.Join(errs...); err != nil {
 		return Config{}, err
@@ -196,6 +196,12 @@ func lowerList(s string) []string {
 		out[i] = strings.ToLower(out[i])
 	}
 	return out
+}
+
+// validDBName は DB 名の検証。MH-API の本番 DB 名（mh-api-db）にハイフンがあるため '-' を許す（先頭は不可）。
+// SQL には GORM の db.Table("<db>.<table>") 経由でバッククォート引用されて渡る。バッククォート・ドット・空白は許さない。
+func validDBName(s string) bool {
+	return validIdent(strings.ReplaceAll(s, "-", "_")) && !strings.HasPrefix(s, "-")
 }
 
 func validIdent(s string) bool {

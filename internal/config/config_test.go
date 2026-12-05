@@ -28,8 +28,30 @@ func TestLoad(t *testing.T) {
 	}
 }
 
+func TestLoad_HyphenatedDBName(t *testing.T) {
+	m := valid()
+	m["DB_NAME"] = "mh-api-db"
+	m["ADMIN_DB_NAME"] = "mh-api-db"
+	cfg, err := Load(env(m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.DB.Name != "mh-api-db" || cfg.DB.AdminName != "mh-api-db" {
+		t.Errorf("hyphenated names should be accepted: %+v", cfg.DB)
+	}
+}
+
 func TestLoadErrors(t *testing.T) {
 	cases := map[string]func(map[string]string){
+		"backtick in db name":    func(m map[string]string) { m["DB_NAME"] = "a`b" },
+		"dot in db name":         func(m map[string]string) { m["DB_NAME"] = "a.b" },
+		"space in db name":       func(m map[string]string) { m["DB_NAME"] = "a b" },
+		"leading hyphen db name": func(m map[string]string) { m["DB_NAME"] = "-a" },
+		"hyphen in r2 account": func(m map[string]string) {
+			m["R2_ACCOUNT_ID"] = "a-b"
+			m["R2_ACCESS_KEY_ID"] = "k"
+			m["R2_SECRET_ACCESS_KEY"] = "s"
+		},
 		"missing host":      func(m map[string]string) { delete(m, "DB_HOST") },
 		"same db users":     func(m map[string]string) { m["DB_WRITE_USER"] = "r" },
 		"no allowlist":      func(m map[string]string) { delete(m, "ALLOWED_EMAILS") },
