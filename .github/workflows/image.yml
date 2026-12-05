@@ -1,8 +1,8 @@
 # 管理画面のイメージを GitHub Container Registry（Public）に push し、
-# infra の Deployment（manifests/mh-api-admin/deployment.yaml）の image を更新する PR を作る。
+# infra の Deployment（manifests/mh-api-admin/deployment.yaml）の image tag を更新して main に直接 push する（MH-API の deploy.yml と同じ方式）。
 # イメージ: ghcr.io/o-ga09/mh-api-admin:<sha>（Public パッケージ。pull secret は不要）
-# 必要な Secret: GH_PAT（o-ga09/infra に push と PR 作成ができる PAT）。未設定なら infra の更新はスキップする。
-# infra は main に入ると ArgoCD が本番へ自動反映するため、直接 push せず PR にしてオーナーがマージする。
+# 必要な Secret: GH_PAT（o-ga09/infra の main に push できる PAT）。未設定なら infra の更新はスキップする。
+# infra は main に入ると ArgoCD が本番へ自動反映する。
 name: Image
 
 on:
@@ -52,7 +52,7 @@ jobs:
           docker push "${IMAGE}:${GITHUB_SHA}"
 
   update-infra:
-    name: Open infra PR with the new image
+    name: Update image tag in infra
     if: github.event_name != 'pull_request'
     needs: build-and-push
     runs-on: ubuntu-latest
@@ -78,10 +78,9 @@ jobs:
           repository: o-ga09/infra
           token: ${{ secrets.GH_PAT }}
 
-      - name: Update image and open PR
+      - name: Update image and push to main
         if: steps.pat.outputs.enabled == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GH_PAT }}
           SHA: ${{ github.sha }}
         run: |
           FILE=manifests/mh-api-admin/deployment.yaml
@@ -95,12 +94,13 @@ jobs:
             echo "image は変わらない"
             exit 0
           fi
-          BRANCH="chore/mh-api-admin-image-${SHA}"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git switch -c "${BRANCH}"
-          git commit -am "chore: update mh-api-admin image to ${SHA}"
-          git push origin "${BRANCH}"
-          gh pr create --repo o-ga09/infra --base main --head "${BRANCH}" \
-            --title "chore: update mh-api-admin image to ${SHA}" \
-            --body "mh-api-admin の image を \`${SHA}\` に更新する（自動作成）。マージすると ArgoCD が本番へ反映する。"
+          git commit -am "chore: update mh-api-admin image tag to ${SHA}"
+          # 他アプリの更新と競合したときは rebase してやり直す
+          for i in 1 2 3; do
+            git push origin HEAD:main && exit 0
+            git pull --rebase origin main
+          done
+          echo "infra への push に失敗した" >&2
+          exit 1
