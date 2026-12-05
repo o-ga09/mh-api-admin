@@ -31,7 +31,7 @@
 - [x] 動画・画像入力と structured output（JSON スキーマ指定）への対応（SDK の `ResponseJsonSchema` で指定できる）
 - [x] 入力トークン上限: コンテキスト 1,048,576 トークン。動画は音声つきで約 45 分、音声なしで約 1 時間
 - [x] 入力サイズの上限: inline 1 部品 256 MB、Cloud Storage 1 ファイル 2 GiB、**公開 HTTP(S) URL 1 ファイル 15 MiB**。画像は PNG・JPEG・WebP・HEIC・HEIF（GIF は不可）
-- [x] **R2 → Vertex AI へ素材を渡す経路**: サーバーが R2 から GetObject で取得して inline で渡す（署名付き URL は 15 MiB 上限で動画に向かない。Cloud Storage 経由は新しい GCP リソースが要る）。上限は `EXTRACT_MAX_INPUT_BYTES`（既定 200 MiB）
+- [x] **R2 → Vertex AI へ素材を渡す経路**: サーバーが R2 から GetObject で取得して inline で渡す（署名付き URL は 15 MiB 上限で動画に向かない。Cloud Storage 経由は新しい GCP リソースが要る）。上限は `EXTRACT_MAX_INPUT_BYTES`（既定 50 MiB。メモリは素材の約 4 倍。[ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md) 参照）
 - [x] **Vertex AI の認証方式（コード側）**: アプリケーションのデフォルト認証情報。`GOOGLE_APPLICATION_CREDENTIALS` にサービスアカウントキー（JSON）のファイルを指す。ロールは Vertex AI User（`roles/aiplatform.user`）
 
 **実機で未確認（実クレデンシャルが無いため）**

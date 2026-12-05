@@ -160,7 +160,7 @@ func TestLoadVertexAndExtract(t *testing.T) {
 		t.Errorf("Vertex の既定（未設定なら無効）: %+v", cfg.Vertex)
 	}
 	e := cfg.Extract
-	if e.Concurrency != 2 || e.DailyLimit != 50 || e.MaxAttempts != 3 || e.MaxInputBytes != 200<<20 || e.Timeout != 10*time.Minute {
+	if e.Concurrency != 1 || e.DailyLimit != 50 || e.MaxAttempts != 3 || e.MaxInputBytes != 50<<20 || e.Timeout != 10*time.Minute {
 		t.Errorf("Extract の既定: %+v", e)
 	}
 
