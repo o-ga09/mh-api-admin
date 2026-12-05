@@ -49,6 +49,8 @@ tags:
     description: 抽出結果の候補の登録・一覧・承認・却下
   - name: media
     description: 素材（画像・動画）の R2 への署名付き URL の発行（アップロード用 PUT / 閲覧用 GET）
+  - name: extraction
+    description: 抽出ジョブ（素材を Vertex AI で抽出し、候補をステージングへ登録する。ADR-0004）
   - name: audit
     description: 書き込みの監査ログ
 paths:
@@ -403,6 +405,195 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
+  /api/admin/staging/{id}/corrected:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    put:
+      operationId: saveStagingCorrected
+      tags: [staging]
+      summary: 修正後データを保存（承認前のレビューでの修正）
+      description: |
+        `pending` の候補の修正後データ（`corrected`）を保存する。承認時は `corrected` があればそれを反映する（なければ `extracted`）。
+        保存のたびに、修正後の値を手入力と同じ検証で調べ直して `validationErrors` を更新する（エラーがあっても保存はできる。承認はできない）。
+        `corrected: null` で修正を取り消し、抽出した値に戻す。`corrected` のキーが無い、または JSON オブジェクトでなければ 422。
+        `pending` 以外（承認済み・却下済み）は 409。本番テーブルを変更しないので、監査ログは記録しない。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [corrected]
+              properties:
+                corrected:
+                  type: object
+                  nullable: true
+                  additionalProperties: true
+                  description: 修正後の JSON（項目名 → 値）。null で取り消し
+      responses:
+        "200":
+          description: 保存後のステージング
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StagingItem" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+  /api/admin/media:
+    get:
+      operationId: listMedia
+      tags: [media]
+      summary: 素材（アップロード済み）の一覧
+      description: |
+        素材のメタデータを新しい順に返す。R2 には接続しない（R2 が未設定でも 200）。実際にアップロードされたかは確認しない（署名付き URL の発行時点で作る行のため）。
+      parameters:
+        - name: kind
+          in: query
+          schema: { $ref: "#/components/schemas/MediaKind" }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: OK（新しい順）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Media" }
+                  total: { type: integer, format: int64 }
+                  page: { type: integer }
+                  pageSize: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+  /api/admin/extraction/jobs:
+    get:
+      operationId: listExtractionJobs
+      tags: [extraction]
+      summary: 抽出ジョブの一覧
+      description: |
+        新しい順。`status` は画面向けの状態で絞る（`extracted` / `registered` / `rejected` は候補の状態から導いた値。ジョブの数が少ない前提で、新しい順に最大 2000 件を走査する）。
+        Vertex AI が未設定でも一覧は返す。
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/JobStatus" }
+        - name: resource
+          in: query
+          schema: { type: string }
+        - name: mediaId
+          in: query
+          schema: { type: integer, format: int64, minimum: 1 }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/ExtractionJob" }
+                  total: { type: integer, format: int64 }
+                  page: { type: integer }
+                  pageSize: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+    post:
+      operationId: createExtractionJob
+      tags: [extraction]
+      summary: 抽出ジョブを作る（待機状態。実行はサーバー内のワーカー）
+      description: |
+        素材（`mediaId`）とデータ種別（`resource`）を指定してジョブを `uploaded`（待機）で作る。ワーカーが R2 から素材を取得し、
+        Vertex AI（`gemini-4-hydrogen`）へ渡し、出力を検証して、候補を `jobId`（= このジョブの id の 10 進文字列）つきでステージングへ登録する（`extracted`）。
+        失敗したら `failed`（理由は `failureReason`）。
+
+        - Vertex AI（`VERTEX_PROJECT`）か R2 が未設定なら 503（`unavailable`）。ジョブは作らない
+        - 24 時間あたりの作成の上限（`EXTRACT_DAILY_LIMIT`。件数は、24 時間以内に作成・実行を開始したジョブの数）に達していれば 429（`rate_limited`）
+        - 素材が無い、Vertex AI が扱えない形式（gif）、サイズが `EXTRACT_MAX_INPUT_BYTES` を超える場合は 422
+        - 本番テーブルを変更しないので、監査ログは記録しない（承認時の反映が記録される）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mediaId, resource]
+              properties:
+                mediaId: { type: integer, format: int64, minimum: 1 }
+                resource: { type: string, description: 抽出するデータ種別（テーブル名） }
+                note: { type: string, maxLength: 500, description: 抽出のヒント（プロンプトに添える。任意） }
+      responses:
+        "201":
+          description: 作成したジョブ
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExtractionJob" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/admin/extraction/jobs/{id}:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    get:
+      operationId: getExtractionJob
+      tags: [extraction]
+      summary: 抽出ジョブの取得
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExtractionJob" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/admin/extraction/jobs/{id}/retry:
+    parameters:
+      - $ref: "#/components/parameters/id"
+    post:
+      operationId: retryExtractionJob
+      tags: [extraction]
+      summary: 失敗したジョブを再試行する（待機に戻す）
+      description: |
+        `failed` のジョブを `uploaded` に戻し、ワーカーに再実行させる。`failed` 以外は 409。
+        同じジョブの再試行は、1 日あたりの上限（作成と共通）では 1 件として数える（24 時間以内に作成・実行したジョブの再試行は上限に達していても通る。
+        窓の外の古いジョブを戻すときは新規と同じに数え、上限なら 429）。1 つのジョブを実行できるのは 5 回まで（超えると 409）。Vertex AI・R2 が未設定なら 503。
+      responses:
+        "200":
+          description: 待機に戻したジョブ
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExtractionJob" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /api/admin/audit:
     get:
       operationId: listAudit
@@ -514,8 +705,13 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+    RateLimited:
+      description: 24 時間あたりの抽出ジョブの上限に達した（`EXTRACT_DAILY_LIMIT`）
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
     Unavailable:
-      description: 機能が設定されていない（R2 の環境変数が未設定のときの素材 API）
+      description: 機能が設定されていない（R2 の環境変数が未設定のときの素材 API、Vertex AI（`VERTEX_PROJECT`）か R2 が未設定のときの抽出ジョブの作成・再試行）
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -541,7 +737,7 @@ components:
           properties:
             code:
               type: string
-              enum: [bad_request, unauthorized, forbidden, not_found, conflict, validation_failed, unavailable, internal]
+              enum: [bad_request, unauthorized, forbidden, not_found, conflict, validation_failed, rate_limited, unavailable, internal]
             message: { type: string }
             fields:
               type: array
@@ -677,6 +873,39 @@ components:
         contentType: { type: string }
         size: { type: integer, format: int64 }
         createdAt: { type: string, format: date-time }
+    JobStatus:
+      type: string
+      enum: [uploaded, extracting, extracted, failed, registered, rejected]
+      description: |
+        uploaded = 待機、extracting = 抽出中、extracted = レビュー待ち（候補を登録済み）、failed = 失敗。
+        registered / rejected は候補が全件レビュー済みになったあとの結果（1 件以上を本番へ反映 = registered、全件却下 = rejected）で、
+        ステージングの状態から導く（DB には保存しない）。
+    ExtractionJob:
+      type: object
+      properties:
+        id: { type: integer, format: int64, description: ジョブの id。ステージングの `jobId` はこの値の 10 進文字列 }
+        mediaId: { type: integer, format: int64 }
+        media: { nullable: true, allOf: [{ $ref: "#/components/schemas/Media" }] }
+        resource: { type: string, description: 抽出するデータ種別（テーブル名） }
+        note: { type: string, nullable: true }
+        status: { $ref: "#/components/schemas/JobStatus" }
+        model: { type: string, example: gemini-4-hydrogen }
+        attempts: { type: integer, description: 実行を開始した回数（再試行・回収を含む。1 回の実行内の自動再試行は数えない） }
+        failureReason: { type: string, nullable: true, description: 失敗の理由（status が failed のとき） }
+        candidates: { type: integer, description: 登録した候補（ステージング）の数 }
+        review:
+          type: object
+          description: 候補の状態別の件数
+          properties:
+            pending: { type: integer }
+            registered: { type: integer }
+            rejected: { type: integer }
+        inputTokens: { type: integer, format: int64, nullable: true, description: 直近の実行の入力トークン数（費用の目安） }
+        outputTokens: { type: integer, format: int64, nullable: true }
+        createdBy: { type: string, description: 作成した操作者の email }
+        createdAt: { type: string, format: date-time }
+        startedAt: { type: string, format: date-time, nullable: true }
+        finishedAt: { type: string, format: date-time, nullable: true }
     AuditEntry:
       type: object
       properties:

@@ -145,3 +145,12 @@ func (m Media) Get(db *gorm.DB, id uint64) (*model.MediaAsset, error) {
 	}
 	return &a, nil
 }
+
+// SetCorrected は修正後の JSON と、それを検証した結果（validation_errors）を保存する。corrected が nil なら修正を取り消す。
+func (s Staging) SetCorrected(tx *gorm.DB, id uint64, corrected, validationErrors *string) error {
+	return tx.Table(s.Table).Where("id = ?", id).Updates(map[string]any{
+		"corrected":         corrected,
+		"validation_errors": validationErrors,
+		"updated_at":        time.Now().UTC(),
+	}).Error
+}

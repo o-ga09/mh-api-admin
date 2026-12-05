@@ -38,3 +38,6 @@ func (e *BadRequestError) Error() string { return e.Message }
 func invalid(field, msg string) *ValidationError {
 	return &ValidationError{Fields: []model.FieldError{{Field: field, Message: msg}}}
 }
+
+// ErrRateLimited は 1 日あたりの上限に達していて、今は実行できない（抽出ジョブの作成・再試行）。HTTP では 429。
+var ErrRateLimited = errors.New("rate limited")

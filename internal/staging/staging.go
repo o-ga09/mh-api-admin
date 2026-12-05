@@ -68,6 +68,35 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*model.StagingIte
 // Submit は候補を pending で保存する。抽出パイプラインから使う入口（HTTP には出していない）。
 // 形式の検証エラーは validation_errors に保存し、承認時に再検証する。
 func (s *Service) Submit(ctx context.Context, item *model.StagingItem) error {
+	if err := prepare(item); err != nil {
+		return err
+	}
+	return s.Repo.Create(s.Conns.Write.WithContext(ctx), item)
+}
+
+// SubmitBatch は複数の候補を 1 つのトランザクションで pending 登録する。同じトランザクションで after を呼ぶ
+// （抽出ジョブを抽出済みにする更新など）。どれか 1 件でも失敗したら全件ロールバックする。
+func (s *Service) SubmitBatch(ctx context.Context, items []*model.StagingItem, after func(tx *gorm.DB) error) error {
+	for _, it := range items {
+		if err := prepare(it); err != nil {
+			return err
+		}
+	}
+	return s.Conns.Write.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for _, it := range items {
+			if err := s.Repo.Create(tx, it); err != nil {
+				return err
+			}
+		}
+		if after == nil {
+			return nil
+		}
+		return after(tx)
+	})
+}
+
+// prepare は候補の種別・操作・本文を確かめ、形式の検証エラーを validation_errors に入れる（拒否はしない）。
+func prepare(item *model.StagingItem) error {
 	res, ok := model.Lookup(item.Resource)
 	if !ok {
 		return &service.BadRequestError{Message: "unknown resource"}
@@ -87,13 +116,62 @@ func (s *Service) Submit(ctx context.Context, item *model.StagingItem) error {
 	if err != nil {
 		return &service.BadRequestError{Message: "payload must be a JSON object"}
 	}
-	_, errs := res.Validate(payload, item.Operation == model.OpUpdate)
-	if len(errs) > 0 {
-		b, _ := json.Marshal(errs)
-		str := string(b)
-		item.ValidationErrors = &str
+	item.ValidationErrors = validationJSON(res, payload, item.Operation == model.OpUpdate)
+	return nil
+}
+
+// validationJSON は検証エラーを JSON にする。エラーがなければ nil。
+func validationJSON(res *model.Resource, payload map[string]any, partial bool) *string {
+	_, errs := res.Validate(payload, partial)
+	if len(errs) == 0 {
+		return nil
 	}
-	return s.Repo.Create(s.Conns.Write.WithContext(ctx), item)
+	b, _ := json.Marshal(errs)
+	str := string(b)
+	return &str
+}
+
+// SaveCorrected は pending の候補の修正後データを保存し、修正後の値を検証し直す（エラーは validation_errors に入れる）。
+// corrected が nil なら修正を取り消し、抽出した値に戻す。承認済み・却下済みは ErrConflict。
+// 本番テーブルは変更しないので、監査ログは記録しない（Create と同じ）。
+func (s *Service) SaveCorrected(ctx context.Context, id uint64, corrected json.RawMessage) (*model.StagingItem, error) {
+	if _, ok := audit.ActorFrom(ctx); !ok {
+		return nil, service.ErrNoActor
+	}
+	var obj map[string]any
+	if len(corrected) > 0 && string(corrected) != "null" {
+		var err error
+		if obj, err = decodeObject(string(corrected)); err != nil {
+			return nil, &service.ValidationError{Fields: []model.FieldError{{Field: "corrected", Message: "JSON オブジェクトで指定してください"}}}
+		}
+	}
+	var out *model.StagingItem
+	err := s.Conns.Write.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		item, err := s.lockPending(tx, id)
+		if err != nil {
+			return err
+		}
+		res, ok := model.Lookup(item.Resource)
+		if !ok {
+			return &service.ValidationError{Fields: []model.FieldError{{Field: "resource", Message: "未知のデータ種別です"}}}
+		}
+		var str *string
+		if obj != nil {
+			c := string(corrected)
+			str = &c
+		} else {
+			// 修正を取り消すと、検証の対象は抽出した値に戻る
+			if obj, err = decodeObject(item.Extracted); err != nil {
+				return &service.ValidationError{Fields: []model.FieldError{{Field: "extracted", Message: "JSON オブジェクトではありません"}}}
+			}
+		}
+		if err := s.Repo.SetCorrected(tx, id, str, validationJSON(res, obj, item.Operation == model.OpUpdate)); err != nil {
+			return err
+		}
+		out, err = s.Repo.Get(tx, id)
+		return err
+	})
+	return out, err
 }
 
 func (s *Service) List(ctx context.Context, q repository.StagingQuery) (*service.Page[model.StagingItem], error) {

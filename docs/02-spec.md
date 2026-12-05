@@ -13,7 +13,7 @@
       │  → 同じプロセスの Go Route Handlers（`app/api/admin/**/route.go`。エンドポイントごとのファイル。[ADR-0006](adr/0006-db-access-via-go-gorm-functions.md)。実験機能）
       ├──► クラスタ内 MySQL（`mysql.mysql.svc.cluster.local:3306`。MH-API の本番 DB）… データ管理・ステージング・監査・素材メタデータ（Read / Write のユーザーを分ける）
       ├──► Cloudflare R2                      … 元画像・動画。署名付き URL の発行（実装済み）
-      ├──► Vertex AI                          … 抽出（未実装。Issue #15）
+      ├──► Vertex AI                          … 抽出（実装済み。サーバー内のワーカーが R2 の素材を inline で渡す。実機未確認。Issue #15）
       ├──► api.mh-api.com/v1/health ほか      … ヘルス（外形監視。Issue #16）
       └──► k8s API（Pod の ServiceAccount、読み取り専用）で mh-api の Pod / Deployment の状態 … ヘルス（Issue #16）
 ```
@@ -108,13 +108,13 @@
 
 ### 4.1 抽出ジョブの状態
 
-`uploaded` → `extracting` → `extracted`（レビュー待ち）→ `approved` → `registered`。途中で `failed`（理由を保持）または `rejected` になる。
+`uploaded`（待機）→ `extracting`（抽出中）→ `extracted`（レビュー待ち）。途中で `failed`（理由を保持。再試行で `uploaded` に戻る）になる。これらは DB の `extraction_job.status` に保存する。候補（ステージング）が全件レビュー済みになると、API の応答では `registered`（1 件以上を本番へ反映）または `rejected`（全件却下）として返す（導出。保存しない）。承認は本番への反映と同時なので `approved` の状態はない（[ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md)）。
 
 ### 4.2 抽出データ（案）
 
-- ジョブ: id、素材の R2 キー、素材の種類（画像 / 動画）、対象テーブル（下記）、状態、使用モデル（`gemini-4-hydrogen`）、作成日時
+- ジョブ（`extraction_job`）: id、素材（`media_asset.id`）、対象テーブル（下記）、ヒント（note）、状態、使用モデル（`gemini-4-hydrogen`）、実行回数、失敗理由、候補の数、トークン数、作成者・作成日時。素材の R2 キー・種類は素材（`media_asset`）が持つ。実行は DB のジョブ行を拾うサーバー内のワーカー（API は `/api/admin/extraction/jobs`。[openapi.yaml](api/openapi.yaml)）
 - 抽出対象テーブル: 最初から §3.1 の全データ種別（monster, item, field, product, part, music, tribe, weakness, ranking, weapon, skill / skill_level, armor ほか）に対応する（[ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md)）。素材ごとの JSON スキーマは、実装時に DB テーブル（`db/migrations`）から導出する
-- 候補: ジョブ id、抽出した JSON、修正後の JSON、検証エラー
+- 候補（`staging_item`）: ジョブ id（`job_id` = ジョブ id の 10 進文字列）、抽出した JSON（`extracted`）、修正後の JSON（`corrected`。`PUT /api/admin/staging/{id}/corrected`）、検証エラー（`validation_errors`。修正の保存のたびに再計算）
 - ステージングの保存先は、MH-API 本体と同じ DB 内の管理画面専用テーブル（[ADR-0010](adr/0010-admin-tables-in-mh-api-database.md)。別スキーマ案は取り消し。ADR-0004）。承認時のステージングから本番テーブルへの反映・状態更新・監査ログは、同じ DB なので同一トランザクションでできる。テーブル定義は `internal/model/admin.go`（`staging_item` / `audit_log` / `media_asset`）。監査ログの保存先は同じ DB の `audit_log`（§3.3）。管理画面専用テーブル名に命名規則（プレフィックス）はなく、MH-API 本体のテーブルとの衝突は要確認（ADR-0010）
 - 手入力の CRUD はステージングを通さず、確認ダイアログ（差分表示）のみで書き込む
 
@@ -169,4 +169,5 @@
 | 管理 API の呼び出し | `ADMIN_API_BASE_URL`、`ADMIN_API_TIMEOUT_MS`（既定 15000） | `http://127.0.0.1:3000`（同じ Pod）|
 | 開発 | `NEXT_PUBLIC_API_MOCKING=enabled`（MSW。本番ビルドでは無効）、`TEST_MYSQL_ADDR` / `TEST_MYSQL_ROOT_PASSWORD`（go test） | — |
 | コンテナ | `PORT=3000`、`HOSTNAME=0.0.0.0`（Dockerfile） | — |
-| Google Cloud（Vertex AI） | 未実装のため未定義。プロジェクト ID、リージョン、認証情報（クラスタ内から呼ぶ認証方式）は実装時に決める（Issue #15） | — |
+| Google Cloud（Vertex AI） | `VERTEX_PROJECT`（未設定なら抽出ジョブの作成は 503）、`VERTEX_LOCATION`（既定 `global`）、`VERTEX_MODEL`（既定 `gemini-4-hydrogen`）、`VERTEX_THINKING_LEVEL`（任意）、`GOOGLE_APPLICATION_CREDENTIALS`（サービスアカウントキー JSON のパス。SDK が読む） | プロジェクト・ロケーション・モデルは Deployment の値。キー JSON は SealedSecret をファイルとしてマウントし、`GOOGLE_APPLICATION_CREDENTIALS` でパスを指す（infra PR）。実機未確認 |
+| 抽出ジョブ | `EXTRACT_CONCURRENCY`（既定 2）、`EXTRACT_DAILY_LIMIT`（24 時間あたりのジョブ数。既定 50）、`EXTRACT_MAX_INPUT_BYTES`（既定 200 MiB。上限 256 MiB）、`EXTRACT_TIMEOUT`（10m）、`EXTRACT_MAX_ATTEMPTS`（3）、`EXTRACT_POLL_INTERVAL`（5s）、`EXTRACT_RETRY_BACKOFF`（5s）、`EXTRACT_HEARTBEAT_INTERVAL`（30s）、`EXTRACT_STALE_AFTER`（2m）、`EXTRACT_SHUTDOWN_GRACE`（15s） | 既定値のまま使う |
