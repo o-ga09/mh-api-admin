@@ -118,7 +118,7 @@ func classify(err error) error {
 	msg := truncate(api.Message, 300)
 	switch {
 	case api.Code == 400:
-		return permanent("Vertex AI が入力を受け付けませんでした（動画の長さ・入力トークン上限 1,048,576 の超過、または形式の問題の可能性）: "+msg, err)
+		return permanent("Vertex AI が入力を受け付けませんでした（素材の形式、動画の長さ・入力トークン上限 1,048,576 の超過、response schema の形などの可能性）: "+msg, err)
 	case api.Code == 401 || api.Code == 403:
 		return permanent("Vertex AI の認証・権限エラーです。サービスアカウントのロール（Vertex AI User）とプロジェクトの設定を確認してください", err)
 	case api.Code == 404:

@@ -17,6 +17,8 @@ const maxCandidates = 100
 //
 // 項目の名前・型・必須・下限は model.Field と同じ。長さ（maxLength）は Vertex AI の response schema が
 // 対応していないので説明に書き、受け取った後の検証（model.Resource.Validate）で守らせる。
+// 件数の上限（maxCandidates）も同じ理由でスキーマには書かず、Parse で守らせる。gemini-4-hydrogen は、
+// 配列の maxItems を項目が 3 つ以上のオブジェクトと組み合わせると 400（Request contains an invalid argument.）にする（実機で確認）。
 // 素材から分かるはずのない項目（業務 ID と他テーブルへの参照）は、必須でも出力の必須にしない
 // （モデルに作らせると誤りが本番へ入りうるため。空なら検証エラーとして候補に残り、レビューで入力する）。
 func SchemaFor(res *model.Resource) map[string]any {
@@ -62,7 +64,6 @@ func SchemaFor(res *model.Resource) map[string]any {
 			"candidates": map[string]any{
 				"type":        "array",
 				"description": res.Label + "の候補。素材に写っているものを 1 件ずつ入れる",
-				"maxItems":    maxCandidates,
 				"items":       item,
 			},
 		},

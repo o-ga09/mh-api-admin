@@ -151,3 +151,16 @@ func TestParse_RejectsTooManyCandidates(t *testing.T) {
 		t.Fatal("too many candidates must be rejected")
 	}
 }
+
+// gemini-4-hydrogen は、配列に maxItems を付けた response schema を、項目が 3 つ以上のオブジェクトと組み合わせると
+// 「Request contains an invalid argument.」（400）で拒否する（実機で確認）。件数の上限は Parse で守る。
+func TestSchemaFor_NoMaxItems(t *testing.T) {
+	for _, res := range model.Resources() {
+		t.Run(res.Name, func(t *testing.T) {
+			cands := SchemaFor(res)["properties"].(map[string]any)["candidates"].(map[string]any)
+			if _, ok := cands["maxItems"]; ok {
+				t.Errorf("candidates に maxItems を付けてはいけない: %v", cands)
+			}
+		})
+	}
+}
