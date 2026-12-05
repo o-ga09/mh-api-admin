@@ -79,7 +79,7 @@ func TestLoadR2(t *testing.T) {
 	if cfg.R2.Enabled() {
 		t.Error("R2 must be disabled when no R2_* is set")
 	}
-	if cfg.R2.UploadExpiry != 10*time.Minute || cfg.R2.ViewExpiry != 5*time.Minute || cfg.R2.Bucket != "mh-api-admin-media" {
+	if cfg.R2.UploadExpiry != 10*time.Minute || cfg.R2.ViewExpiry != 5*time.Minute || cfg.R2.Bucket != "mh-api-admin" {
 		t.Errorf("defaults: %+v", cfg.R2)
 	}
 

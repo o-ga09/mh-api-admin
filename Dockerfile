@@ -46,6 +46,11 @@ ENV NODE_ENV=production \
     PORT=3000 \
     HOSTNAME=0.0.0.0
 
+# slim には CA 証明書が無く、API 死活・R2 など外部 HTTPS への接続が証明書検証で失敗するため入れる
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 # standalone には Go の実行ファイル（実行権限つき）が含まれる

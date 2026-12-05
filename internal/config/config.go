@@ -184,7 +184,7 @@ func Load(getenv func(string) string) (Config, error) {
 			AccountID:       strings.TrimSpace(getenv("R2_ACCOUNT_ID")),
 			AccessKeyID:     strings.TrimSpace(getenv("R2_ACCESS_KEY_ID")),
 			SecretAccessKey: strings.TrimSpace(getenv("R2_SECRET_ACCESS_KEY")),
-			Bucket:          str("R2_BUCKET", "mh-api-admin-media"),
+			Bucket:          str("R2_BUCKET", "mh-api-admin"),
 			UploadExpiry:    dur("R2_UPLOAD_URL_TTL", 10*time.Minute),
 			ViewExpiry:      dur("R2_VIEW_URL_TTL", 5*time.Minute),
 			MaxImageBytes:   size("R2_MAX_IMAGE_BYTES", 20<<20),
