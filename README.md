@@ -20,7 +20,7 @@ node scripts/e2e-api.mjs               # テスト用 DB に繋いだ API 付き
 ### データの流れと、モック（MSW）
 
 - 画面（クライアント）は TanStack Query のフック（`lib/queries/*`）から、fetch の API クライアント（`lib/api/client.ts` の `AdminApiClient`）で **同一オリジンの `/api/proxy/**`** を呼ぶ。
-- `/api/proxy/**`（`app/api/proxy/[...path]/route.ts`、中身は `lib/api/proxy.ts`）は Next.js の Route Handler。**ログイン中の操作者（Auth.js のセッション + 許可リスト）を検証**し、HMAC 署名（`AUTH_SHARED_SECRET`）を付けて Go の管理 API `/api/admin/**`（`ADMIN_API_BASE_URL`）へ中継する。署名シークレットはブラウザに渡らない（ブラウザは署名を作れないので、Go の API を直接は呼ばない）。書き込み系は同一オリジンのリクエストだけ受ける。
+- `/api/proxy/**`（`app/api/proxy/**/route.ts`、エンドポイントごと。中身は `lib/api/proxy-route.ts` と `lib/api/proxy.ts`）は Next.js の Route Handler。**ログイン中の操作者（Auth.js のセッション + 許可リスト）を検証**し、HMAC 署名（`AUTH_SHARED_SECRET`）を付けて Go の管理 API `/api/admin/**`（`ADMIN_API_BASE_URL`）へ中継する。署名シークレットはブラウザに渡らない（ブラウザは署名を作れないので、Go の API を直接は呼ばない）。書き込み系は同一オリジンのリクエストだけ受ける。
 - モック: `NEXT_PUBLIC_API_MOCKING=enabled` で、ブラウザの Service Worker（**MSW**）が `/api/proxy/**` への呼び出しを `mocks/handlers.ts` のメモリ上のデータで返す。DB・API なしで UI を開発するための切り替えで、書き込みはそのタブのメモリにだけ反映される（再読み込みで元に戻る。画面上部に警告が出る）。**認証は本番と同じ Auth.js（Google ログイン + 許可リスト）のまま**で、バイパスはない。本番ビルド（`NODE_ENV=production`）では常に無効。自動操作が要るとき（スクリーンショット・E2E）は、テスト側が `AUTH_SECRET` で署名したセッション Cookie を付ける（`scripts/screenshots.mjs` / `scripts/e2e-api.mjs`。アプリ本体にはテスト用の入口がない）。
 - `mocks/handlers.ts` は `msw/node` でも使える（`mocks/handlers.test.ts` が API クライアントとの往復を検証する）。
 
