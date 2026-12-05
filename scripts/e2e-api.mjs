@@ -18,11 +18,12 @@ const page = await ctx.newPage();
 const step = (name) => console.log("ok", name);
 const id = `e2e-${Date.now().toString(36)}`.slice(0, 10); // monster_id は 10 文字まで
 
-// ヘルス: データベースだけが実データ、ほかは「未接続」
+// ヘルス: データベースは実データ。R2 が未設定・クラスタ外なら、偽の値ではなく「未設定」「未接続」と示す（CI の環境では R2 を設定しない）
 await page.goto(`${BASE}/health`);
 await page.getByText("接続できます").first().waitFor();
-assert.ok((await page.getByText("未接続", { exact: true }).count()) >= 3);
-step("health: db live, others marked 未接続");
+assert.ok((await page.getByText("未接続", { exact: true }).count()) >= 1);
+assert.equal(await page.getByText("モック値").count(), 0);
+step("health: db live, r2/k8s not faked");
 
 // 作成（確認ダイアログ → 作成 → 詳細へ）
 await page.goto(`${BASE}/data/monster/new`);

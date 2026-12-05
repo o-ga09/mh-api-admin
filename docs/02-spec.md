@@ -14,8 +14,8 @@
       ├──► クラスタ内 MySQL（`mysql.mysql.svc.cluster.local:3306`。MH-API の本番 DB）… データ管理・ステージング・監査・素材メタデータ（Read / Write のユーザーを分ける）
       ├──► Cloudflare R2                      … 元画像・動画。署名付き URL の発行（実装済み）
       ├──► Vertex AI                          … 抽出（未実装。Issue #15）
-      ├──► api.mh-api.com/v1/health ほか      … ヘルス（外形監視。未実装。Issue #16）
-      └──► k8s API（読み取り専用の ServiceAccount）で mh-api の Pod / Deployment の状態 … ヘルス（未実装。Issue #16）
+      ├──► api.mh-api.com/v1/health ほか      … ヘルス（外形監視。Issue #16）
+      └──► k8s API（Pod の ServiceAccount、読み取り専用）で mh-api の Pod / Deployment の状態 … ヘルス（Issue #16）
 ```
 
 - 構成は「Next.js = UI、DB アクセス = Go（GORM）の関数」（[ADR-0006](adr/0006-db-access-via-go-gorm-functions.md)）。`route.go` は Next.js 16.5 の実験機能で、`next build` が全 `route.go` を 1 つの Go 実行ファイルにまとめる。実行時に Go のツールチェーンは要らない（Dockerfile の builder だけが Go を持つ）
@@ -32,7 +32,7 @@
 | S2 | データ一覧 | `/data/[table]` | テーブル別の一覧・検索・ページング（monster, item, weapon, armor, skill ほか） | F1-1 |
 | S3 | データ詳細・編集 | `/data/[table]/[id]` | 詳細表示、編集フォーム、関連データの編集、差分確認、論理削除 | F1-2〜6 |
 | S4 | データ新規作成 | `/data/[table]/new` | 新規入力フォーム | F1-2 |
-| S5 | ヘルス | `/health` | 項目別の状態、応答時間の推移、履歴 | F2 |
+| S5 | ヘルス | `/health` | 項目別の状態・応答時間・取得時刻・失敗理由、Deployment / Pod の状態（履歴は後続フェーズ） | F2 |
 | S6 | 素材（アップロード） | `/extract/upload` | 画像・動画のアップロード、抽出の開始 | F3-1, F3-2 |
 | S7 | 抽出ジョブ一覧 | `/extract/jobs` | ジョブの状態・失敗理由・再実行 | F3-5 |
 | S8 | 抽出結果レビュー | `/extract/jobs/[id]` | 元素材と抽出結果を並べて表示。修正・承認・却下 | F3-3, F3-4 |
@@ -133,7 +133,7 @@
 | API | `api.mh-api.com` の死活・応答時間（`GET /v1/health`） | HTTP。ステータスと応答時間 | 状態、応答時間 |
 | DB | 本番 DB（MySQL）への接続可否 | `SELECT 1`（読み取り用接続） | 状態 |
 | ストレージ | R2 への到達可否 | バケットへの HEAD / List | 状態 |
-| 実行基盤 | `mh-api` namespace の Pod / Deployment の状態 | 読み取り専用 ServiceAccount による Kubernetes API（クラスタ内から。オーナー確認）。代替案: Prometheus の `up` メトリクス | 正常 / 異常のみ |
+| 実行基盤 | `mh-api` namespace の Pod / Deployment の状態 | k3s 上の Pod の ServiceAccount で Kubernetes API を読み取り専用で GET（`deployments` と `pods`。RBAC は infra リポジトリで定義）。クラスタ外（ローカル開発）は「未接続」 | 正常 / 異常のみ |
 
 **後続フェーズ**（初期フェーズでは作らない）
 
@@ -144,10 +144,10 @@
 | AI | Vertex AI の状態 | 軽量なリクエストの成否、または Google Cloud のステータス |
 
 - 判定: 最小限では 正常 / 異常 の2段階。「遅い（しきい値超え）」の3段階目としきい値は後続フェーズ
-- 取得: k3s 上のサーバーが定期的（5 分間隔を想定）に状態を取得し、結果を保存して画面に出す。Vercel Cron は使わない（[ADR-0008](adr/0008-run-on-k3s-instead-of-vercel.md)）。定期実行の仕組み（アプリ内のスケジューラか CronJob か）は未決定。通知は行わない（画面表示のみ）
-- 実装状況: `GET /api/admin/health` が DB の疎通（`SELECT 1`、状態・応答時間）だけ返す。API 死活・R2・Pod 状態・履歴は未実装（Issue #16）で、画面は「未接続」と固定のモック値を表示する
-- 履歴: 取得結果は管理画面専用テーブルに保存する（MH-API 本体と同じ DB。テーブルは未定。MH-API の PR で追加する）。保持期間は実装時に決める
-- Pod / Deployment の状態は、クラスタ内の読み取り専用 ServiceAccount で Kubernetes API から取得できる（オーナー確認）。ServiceAccount と RBAC（`mh-api` namespace の Pod / Deployment の get / list のみ）の定義は infra 側で、未作成（[実装前チェックリスト](03-pre-implementation-checklist.md)）。Prometheus の `up` は代替案
+- 取得: 定期実行は作らない（Vercel Cron も使わない。[ADR-0008](adr/0008-run-on-k3s-instead-of-vercel.md)）。画面を開くたびに管理 API（`GET /api/admin/health`）がオンデマンドで取得し、結果は 30 秒（`HEALTH_CACHE_TTL`）だけ使い回す。通知は行わない（画面表示のみ）
+- 取得できない項目: R2 の接続情報が無ければ「未設定」、クラスタ外で Kubernetes API に届かなければ「未接続」と示す。モックの値や前回の値で状態を偽らない
+- 履歴: 今回は保存しない（応答時間の推移・取得履歴は後続フェーズ。必要になれば別 Issue。保存先は管理画面専用テーブル）
+- Pod / Deployment の状態: Ready な Pod が希望数に満たない Deployment を「異常」とする。全体の状態は Deployment で決め、Pod は一覧表示（Job の完了済み Pod は正常）。ServiceAccount と RBAC（`mh-api` namespace の Pod / Deployment の get / list のみ）は infra 側（o-ga09/infra#29）
 
 ## 6. 認証・認可
 
@@ -165,6 +165,7 @@
 | 認証（署名・許可リスト） | `AUTH_SHARED_SECRET`（32 文字以上）、`ALLOWED_EMAILS` / `ALLOWED_SUBS`（どちらか必須）、`AUTH_MAX_SKEW`（既定 5m） | SealedSecret（本番は `ALLOWED_EMAILS` のみ設定されている） |
 | DB | `DB_HOST`、`DB_PORT`、`DB_NAME`、`ADMIN_DB_NAME`（既定 `mh_admin`。本番は `DB_NAME` と同じ値）、`DB_READ_USER` / `DB_READ_PASSWORD`、`DB_WRITE_USER` / `DB_WRITE_PASSWORD`、`DB_TLS`（既定 false）、`DB_READ_MAX_CONNS` / `DB_WRITE_MAX_CONNS` / `DB_CONN_MAX_LIFETIME` | ホスト・DB 名は Deployment の値（`mysql.mysql.svc.cluster.local`、`mh-api-db`）、ユーザー・パスワードは SealedSecret。Cloudflare Access のサービストークンは使わない |
 | R2 | `R2_ACCOUNT_ID`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`R2_BUCKET`（既定 `mh-api-admin-media`）、`R2_UPLOAD_URL_TTL`、`R2_VIEW_URL_TTL`、`R2_MAX_IMAGE_BYTES`、`R2_MAX_VIDEO_BYTES` | 接続情報 3 つは SealedSecret。3 つとも空なら素材の API は 503 |
+| ヘルス | `HEALTH_API_URL`（既定 `https://api.mh-api.com/v1/health`）、`HEALTH_K8S_NAMESPACE`（既定 `mh-api`）、`HEALTH_CACHE_TTL`（既定 30s）、`HEALTH_TIMEOUT`（既定 5s） | 既定値のまま使う（Kubernetes API は Pod の ServiceAccount から自動で読む） |
 | 管理 API の呼び出し | `ADMIN_API_BASE_URL`、`ADMIN_API_TIMEOUT_MS`（既定 15000） | `http://127.0.0.1:3000`（同じ Pod）|
 | 開発 | `NEXT_PUBLIC_API_MOCKING=enabled`（MSW。本番ビルドでは無効）、`TEST_MYSQL_ADDR` / `TEST_MYSQL_ROOT_PASSWORD`（go test） | — |
 | コンテナ | `PORT=3000`、`HOSTNAME=0.0.0.0`（Dockerfile） | — |

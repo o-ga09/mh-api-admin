@@ -17,9 +17,9 @@ import (
 // 各ハンドラは Echo の束縛（c.Bind）と検証（c.Validate）で入力を型付きの構造体にし、
 // サービス層には context.Context と純粋な型だけを渡す。エラーは返すだけで、整形は handler.ErrorHandler が行う。
 
-// Health は自身の DB 接続可否（Read 接続の SELECT 1）。
+// Health は API 死活・DB 接続可否・R2 到達可否・mh-api の Pod / Deployment の状態。画面を開くたびの取得だが、結果は短時間キャッシュする。
 func (s *Server) Health(c *echo.Context) error {
-	return c.JSON(http.StatusOK, map[string]service.HealthResult{"db": s.Data.Health(c.Request().Context())})
+	return c.JSON(http.StatusOK, s.Checks.Get(c.Request().Context()))
 }
 
 type fieldDTO struct {

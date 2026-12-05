@@ -13,6 +13,7 @@ import { StatusBadge } from "@/components/ui/Status";
 import { EmptyState, Notice } from "@/components/ui/States";
 import { DataTable } from "@/components/ui/Table";
 import { UnconnectedBadge } from "@/components/ui/Unconnected";
+import { isNotChecked } from "@/lib/domain/health-view";
 import { getTableDef } from "@/lib/domain/schema";
 import { formatDateTime } from "@/lib/format";
 import { listJobs } from "@/lib/placeholder/jobs";
@@ -35,10 +36,9 @@ export function DashboardView() {
   const recentJobs = jobs.slice(0, 5);
   const failedJobs = jobs.filter((j) => j.status === "failed").length;
   const checks = health.data?.checks;
-  // 未接続（仮表示の値）の項目の「異常」は実際の異常ではないので、検知の対象は実データだけ
-  const abnormal = checks?.filter((c) => c.live && c.status === "error") ?? [];
-  // 管理 API から取得できなかった実データの項目（異常とは断定できない）
-  const unknown = checks?.filter((c) => c.live && c.status === "unknown") ?? [];
+  const abnormal = checks?.filter((c) => c.status === "error") ?? [];
+  // 未設定・未接続の項目は取得していない（異常とは言えない）ので、異常とは別に知らせる
+  const notChecked = checks?.filter((c) => isNotChecked(c.status)) ?? [];
 
   return (
     <Stack gap="lg">
@@ -48,12 +48,12 @@ export function DashboardView() {
         <Notice tone="danger" title={`異常を ${abnormal.length} 件検知しています`}>
           {abnormal.map((c) => `${c.label}: ${c.error ?? c.summary}`).join(" / ")}（通知は行いません。画面でご確認ください）
         </Notice>
-      ) : unknown.length ? (
-        <Notice tone="warning" title="接続済みの項目を取得できませんでした">
-          {unknown.map((c) => `${c.label}: ${c.error ?? c.summary}`).join(" / ")}
+      ) : notChecked.length ? (
+        <Notice tone="warning" title="取得していない項目があります">
+          {notChecked.map((c) => `${c.label}: ${c.summary}`).join(" / ")}（ほかの項目に異常はありません）
         </Notice>
-      ) : checks?.some((c) => c.live) ? (
-        <Notice tone="success" title="接続済みの項目はすべて正常です">未接続の項目（仮表示の値）は判定の対象外です。</Notice>
+      ) : checks ? (
+        <Notice tone="success" title="すべて正常です">API・データベース・ストレージ・実行基盤の取得結果に異常はありません。</Notice>
       ) : null}
 
       <Stack as="section" aria-labelledby="health-h">

@@ -89,7 +89,8 @@ export interface Page<T> {
 }
 
 // ---- ヘルス ----
-export type HealthStatus = "ok" | "error" | "unknown";
+/** ok / error は取得結果。unconfigured（設定が無い）・unavailable（クラスタ外などで取得できない）は正常でも異常でもなく、取得していない状態 */
+export type HealthStatus = "ok" | "error" | "unconfigured" | "unavailable";
 export type HealthKey = "api" | "db" | "r2" | "k8s";
 
 export interface HealthCheck {
@@ -102,40 +103,33 @@ export interface HealthCheck {
   checkedAt: string;
   summary: string;
   error?: string;
-  /** 管理 API から取得した実データか。false は固定のモック値（未接続。Issue #16 で接続する） */
-  live: boolean;
-}
-
-export interface HealthSample {
-  at: string;
-  status: HealthStatus;
-  responseMs: number | null;
 }
 
 export interface PodInfo {
   name: string;
-  workload: "api" | "mcp" | "agent";
+  app: string;
   ready: string;
   phase: string;
   restarts: number;
-  age: string;
-  status: HealthStatus;
+  /** 開始時刻。Pending など未開始は null */
+  startedAt: string | null;
+  /** 正常 / 異常のみ */
+  status: "ok" | "error";
+  note?: string;
 }
 
 export interface DeploymentInfo {
   name: string;
   desired: number;
   ready: number;
-  status: HealthStatus;
+  status: "ok" | "error";
   note?: string;
 }
 
 export interface HealthDetail {
   checks: HealthCheck[];
-  apiHistory: HealthSample[];
-  history: (HealthSample & { key: HealthKey; label: string })[];
-  deployments: DeploymentInfo[];
-  pods: PodInfo[];
+  /** 実行基盤を取得できたときだけ値がある（クラスタ外・取得失敗は null） */
+  cluster: { namespace: string; deployments: DeploymentInfo[]; pods: PodInfo[] } | null;
 }
 
 // ---- 抽出 ----

@@ -17,10 +17,10 @@
   - [ ] 列名の誤字 `weapon.rarerity` / `weapon.shapness`、`part.decription`、`weakness.aprt_id`: API では直した名前（`rarity` / `sharpness` / `description` / `part_id`）で受け渡す設計になっている（[openapi.yaml](api/openapi.yaml)）。画面の表示名との対応を [02-spec.md](02-spec.md) §3.1 に反映する
   - [ ] migration にない列・テーブルが本番にないか確認する
 
-### ヘルス（Issue #16。未実装）
+### ヘルス（Issue #16）
 
-- [ ] **Pod / Deployment の状態を取る ServiceAccount と RBAC**: クラスタ内の読み取り専用 ServiceAccount で取得できる（オーナー確認）。`mh-api` namespace の Pod / Deployment の get / list だけを許す Role / RoleBinding を infra に定義する。結果を [02-spec.md](02-spec.md) §5 に反映する
-- [ ] **定期取得の仕組み**: Vercel Cron の代わりに、アプリ内のスケジューラか、CronJob のどちらにするか（5 分間隔を想定）。履歴の保存先（管理画面専用テーブル。MH-API 本体と同じ DB）と保持期間
+- [x] **Pod / Deployment の状態の取得方法**: k3s 上の ServiceAccount による Kubernetes API に決定（Prometheus は使わない）。`mh-api` namespace の Pod / Deployment の get / list だけを許す RBAC を infra に定義した（o-ga09/infra#29。マージ後に `kubectl auth can-i` で確認する）
+- [x] **定期取得の仕組み**: 定期実行は作らず、画面表示のたびのオンデマンド取得 + 30 秒キャッシュにした。履歴は保存しない（必要になれば別 Issue）
 
 ### Vertex AI（Issue #15。未実装）
 

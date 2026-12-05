@@ -63,7 +63,7 @@ F2-1〜F2-5 は最終的に目指す範囲。初期フェーズの範囲は F2-6
 
 | ID | 要件 |
 |---|---|
-| F2-1 | `https://api.mh-api.com/v1/health` の死活と応答時間を k3s 上のサーバーが定期的（5 分間隔を想定）に取得し、現在の状態と履歴を画面に表示する（Vercel Cron は使わない。[ADR-0008](adr/0008-run-on-k3s-instead-of-vercel.md)。**未実装**。Issue #16）。後続フェーズで `/v1/health/db` なども対象にする |
+| F2-1 | `https://api.mh-api.com/v1/health` の死活と応答時間を、画面を開くたびにオンデマンドで取得して現在の状態を画面に表示する（定期実行・Vercel Cron は使わない。[ADR-0008](adr/0008-run-on-k3s-instead-of-vercel.md)。履歴は後続フェーズ。Issue #16）。後続フェーズで `/v1/health/db` なども対象にする |
 | F2-2 | 本番 DB（クラスタ内 MySQL）の疎通と応答時間を表示する（疎通は実装済み: `GET /api/admin/health` の `db`（状態と応答時間）。履歴は未実装） |
 | F2-3 | Cloudflare R2 の疎通（バケットへの読み取り）を表示する |
 | F2-4 | k3s クラスタ上の MH-API（`mh-api` namespace の Pod / Deployment。API / MCP / agent）の稼働状態を表示する。取得方法は、クラスタ内の読み取り専用 ServiceAccount による Kubernetes API で取得できる（オーナー確認）。RBAC と実装は未着手 |

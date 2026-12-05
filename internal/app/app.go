@@ -7,13 +7,16 @@
 package app
 
 import (
+	"errors"
 	"log/slog"
+	"net/http"
 	"os"
 	"sync"
 
 	"github.com/o-ga09/mh-api-admin/internal/audit"
 	"github.com/o-ga09/mh-api-admin/internal/config"
 	"github.com/o-ga09/mh-api-admin/internal/db"
+	"github.com/o-ga09/mh-api-admin/internal/health"
 	"github.com/o-ga09/mh-api-admin/internal/httpapi"
 	"github.com/o-ga09/mh-api-admin/internal/media"
 	"github.com/o-ga09/mh-api-admin/internal/middleware"
@@ -60,7 +63,30 @@ func Build(conns *db.Conns, cfg config.Config, log *slog.Logger) *App {
 		AllowedSubs:   cfg.Auth.AllowedSubs,
 		MaxSkew:       cfg.Auth.MaxSkew,
 	}
-	return &App{Conns: conns, Data: data, Staging: stg, Server: httpapi.NewServer(data, stg, aud, med, auth, log)}
+	srv := httpapi.NewServer(data, stg, aud, med, auth, log)
+	srv.Checks = newHealth(data, cfg, log)
+	return &App{Conns: conns, Data: data, Staging: stg, Server: srv}
+}
+
+// newHealth はヘルス取得を組み立てる。R2 は未設定、Kubernetes API はクラスタ外なら nil のままにし、「未設定」「未接続」として表示させる。
+func newHealth(data *service.Data, cfg config.Config, log *slog.Logger) *health.Service {
+	h := &health.Service{
+		DB:        data,
+		API:       &health.APIProbe{URL: cfg.Health.APIURL, Client: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}},
+		Namespace: cfg.Health.K8sNamespace,
+		Opts:      health.Options{TTL: cfg.Health.CacheTTL, Timeout: cfg.Health.Timeout},
+	}
+	if cfg.R2.Enabled() {
+		h.R2 = health.NewS3Bucket(cfg.R2)
+	}
+	k8s, err := health.InCluster()
+	switch {
+	case err == nil:
+		h.K8s = k8s
+	case !errors.Is(err, health.ErrNotInCluster):
+		log.Error("health: kubernetes client init failed", slog.Any("err", err))
+	}
+	return h
 }
 
 func (a *App) Close() error { return a.Conns.Close() }

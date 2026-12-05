@@ -95,7 +95,24 @@ export function createHandlers(store: MockStore = createMockStore(), base: strin
   }
 
   return [
-    http.get(url("/health"), () => HttpResponse.json({ db: { status: "ok", responseMs: 24, checkedAt: now(), error: null } })),
+    http.get(url("/health"), () => {
+      const ok = { status: "ok", responseMs: 24, checkedAt: now(), error: null };
+      return HttpResponse.json({
+        api: { ...ok, responseMs: 178 },
+        db: ok,
+        r2: { ...ok, responseMs: 96 },
+        k8s: {
+          ...ok,
+          responseMs: 41,
+          namespace: "mh-api",
+          deployments: [{ name: "mh-api", desired: 2, ready: 2, status: "ok" }, { name: "mh-mcp", desired: 1, ready: 1, status: "ok" }],
+          pods: [
+            { name: "mh-api-6d9f7c8b5-x2kqp", app: "mh-api", phase: "Running", ready: "1/1", restarts: 0, startedAt: now(), status: "ok" },
+            { name: "mh-mcp-5b7d6c4f9-q8wnd", app: "mh-mcp", phase: "Running", ready: "1/1", restarts: 1, startedAt: now(), status: "ok" },
+          ],
+        },
+      });
+    }),
 
     // ---- データ ----
     http.get(url("/data/:type"), ({ request, params }) => {

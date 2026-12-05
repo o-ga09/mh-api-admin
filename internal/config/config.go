@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -53,10 +54,19 @@ func (r R2) Enabled() bool { return r.AccountID != "" }
 // Endpoint は R2 の S3 互換 API のエンドポイント。
 func (r R2) Endpoint() string { return "https://" + r.AccountID + ".r2.cloudflarestorage.com" }
 
+// Health はヘルス取得（GET /api/admin/health）の設定。
+type Health struct {
+	APIURL       string        // MH-API の死活確認の URL
+	K8sNamespace string        // Pod / Deployment の状態を見る namespace
+	CacheTTL     time.Duration // 取得結果を使い回す時間（画面表示のたびの取得を抑える）
+	Timeout      time.Duration // 1 項目あたりの取得の打ち切り時間
+}
+
 type Config struct {
-	DB   DB
-	Auth Auth
-	R2   R2
+	DB     DB
+	Auth   Auth
+	R2     R2
+	Health Health
 }
 
 // maxPresignExpiry は SigV4 の署名付き URL の有効期限の上限（7 日）。
@@ -147,6 +157,18 @@ func Load(getenv func(string) string) (Config, error) {
 			MaxImageBytes:   size("R2_MAX_IMAGE_BYTES", 20<<20),
 			MaxVideoBytes:   size("R2_MAX_VIDEO_BYTES", 1<<30),
 		},
+		Health: Health{
+			APIURL:       str("HEALTH_API_URL", "https://api.mh-api.com/v1/health"),
+			K8sNamespace: str("HEALTH_K8S_NAMESPACE", "mh-api"),
+			CacheTTL:     dur("HEALTH_CACHE_TTL", 30*time.Second),
+			Timeout:      dur("HEALTH_TIMEOUT", 5*time.Second),
+		},
+	}
+	if u, err := url.Parse(cfg.Health.APIURL); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		errs = append(errs, errors.New("HEALTH_API_URL must be an http(s) URL"))
+	}
+	if !validDNSLabel(cfg.Health.K8sNamespace) {
+		errs = append(errs, errors.New("HEALTH_K8S_NAMESPACE must be a valid namespace name"))
 	}
 	if r2 := cfg.R2; r2.AccountID != "" || r2.AccessKeyID != "" || r2.SecretAccessKey != "" {
 		if r2.AccountID == "" || r2.AccessKeyID == "" || r2.SecretAccessKey == "" {
@@ -210,6 +232,19 @@ func validIdent(s string) bool {
 	}
 	for _, r := range s {
 		if r != '_' && (r < '0' || r > '9') && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') {
+			return false
+		}
+	}
+	return true
+}
+
+// validDNSLabel は Kubernetes の namespace 名（小文字・数字・ハイフン。63 文字まで）か。API のパスに入れるので厳しめに見る。
+func validDNSLabel(s string) bool {
+	if s == "" || len(s) > 63 || s[0] == '-' || s[len(s)-1] == '-' {
+		return false
+	}
+	for _, r := range s {
+		if r != '-' && (r < '0' || r > '9') && (r < 'a' || r > 'z') {
 			return false
 		}
 	}

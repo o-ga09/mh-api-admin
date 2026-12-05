@@ -42,7 +42,7 @@ security:
   - adminSignature: []
 tags:
   - name: health
-    description: 自身の DB 接続可否
+    description: ヘルス（API 死活・DB・R2・mh-api の Pod / Deployment）
   - name: data
     description: データ種別（15 テーブル）の一覧・取得・作成・更新・論理削除
   - name: staging
@@ -56,16 +56,23 @@ paths:
     get:
       operationId: getHealth
       tags: [health]
-      summary: 自身の DB 接続可否（読み取り用接続の SELECT 1）
+      summary: ヘルス（API 死活・DB・R2・mh-api の Pod / Deployment の状態）
+      description: |
+        画面を開くたびのオンデマンド取得。外部への問い合わせは 30 秒（HEALTH_CACHE_TTL）まで使い回すので、`checkedAt` が実際の取得時刻。
+        履歴は保存しない。取得できない項目も 200 で、その項目の `status` と `error` に理由を返す。
       responses:
         "200":
-          description: "結果。DB に届かなくても 200 で `status: error` を返す"
+          description: 結果
           content:
             application/json:
               schema:
                 type: object
+                required: [api, db, r2, k8s]
                 properties:
+                  api: { $ref: "#/components/schemas/HealthResult" }
                   db: { $ref: "#/components/schemas/HealthResult" }
+                  r2: { $ref: "#/components/schemas/HealthResult" }
+                  k8s: { $ref: "#/components/schemas/K8sHealth" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
   /api/admin/resources:
@@ -545,11 +552,48 @@ components:
                   message: { type: string }
     HealthResult:
       type: object
+      required: [status, checkedAt]
       properties:
-        status: { type: string, enum: [ok, error] }
-        responseMs: { type: integer, format: int64 }
-        checkedAt: { type: string, format: date-time }
-        error: { type: string }
+        status:
+          type: string
+          enum: [ok, error, unconfigured, unavailable]
+          description: |
+            ok = 正常、error = 異常、unconfigured = 設定が無い（R2 の接続情報が未設定）、
+            unavailable = 取得手段が無い（クラスタ外で動いていて Kubernetes API に届かない）。
+            unconfigured / unavailable は正常でも異常でもなく、取得していない
+        responseMs: { type: integer, format: int64, description: 計測できた（ok の）項目だけ }
+        checkedAt: { type: string, format: date-time, description: この結果を取得した時刻 }
+        error: { type: string, description: 失敗理由または設定が無い理由（接続先・認証情報は含めない短い文） }
+    K8sHealth:
+      allOf:
+        - $ref: "#/components/schemas/HealthResult"
+        - type: object
+          required: [namespace, deployments, pods]
+          properties:
+            namespace: { type: string, example: mh-api }
+            deployments:
+              type: array
+              items:
+                type: object
+                properties:
+                  name: { type: string }
+                  desired: { type: integer }
+                  ready: { type: integer }
+                  status: { type: string, enum: [ok, error], description: Ready な Pod が希望数に満たなければ error }
+                  note: { type: string }
+            pods:
+              type: array
+              items:
+                type: object
+                properties:
+                  name: { type: string }
+                  app: { type: string, description: app ラベル }
+                  phase: { type: string }
+                  ready: { type: string, example: 1/1 }
+                  restarts: { type: integer }
+                  startedAt: { type: string, format: date-time }
+                  status: { type: string, enum: [ok, error] }
+                  note: { type: string, description: 異常の理由（CrashLoopBackOff など） }
     Resource:
       type: object
       properties:
