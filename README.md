@@ -1,17 +1,17 @@
 # mh-api-admin
 
-MH-API 管理画面（個人用）。設計は [docs/](docs/README.md) を参照。API 仕様（OpenAPI）は [公開ドキュメント](https://o-ga09.github.io/mh-api-admin/)（`main` へのマージ後に GitHub Pages で公開）。
+MH-API 管理画面（個人用）。設計は [docs/](docs/README.md) を参照。API 仕様（OpenAPI）は [公開ドキュメント](https://o-ga09.github.io/mh-api-admin/)（GitHub Pages で公開）。
 
 > 現状: Google ログイン + 許可リストの認証（Auth.js）、管理 API（Go）への署名付きクライアント、データ・ステージング・監査ログ・ヘルス（DB のみ）・素材の署名付き URL の画面接続まで。抽出ジョブ（Vertex AI。API・ワーカー・画面）、修正後データの保存、素材一覧まで接続済み（Issue #15。実際の Vertex AI・R2 は未確認）。
 
 ## 開発
 
 ```sh
-npm install
-npm run dev          # http://localhost:3000
-npm run lint
-npm run build
-npm test              # 署名・許可リスト・ルート保護・API クライアント（fetch をモックしてエラー変換・ページングなど）・中継（セッション検証・署名・CSRF）・MSW ハンドラの単体テスト（Go 側は go test ./internal/middleware）
+pnpm install
+pnpm run dev          # http://localhost:3000
+pnpm run lint
+pnpm run build
+pnpm test              # 署名・許可リスト・ルート保護・API クライアント（fetch をモックしてエラー変換・ページングなど）・中継（セッション検証・署名・CSRF）・MSW ハンドラの単体テスト（Go 側は go test ./internal/middleware）
 node scripts/check-contrast.mjs        # ライト/ダークの文字コントラスト(WCAG AA 4.5:1)を検証
 node scripts/screenshots.mjs           # AUTH_SECRET、ALLOWED_SUBS=screenshot-owner、NEXT_PUBLIC_API_MOCKING=enabled を付けた dev サーバー(-p 3100)を起動した状態で docs/screenshots/ に出力
 node scripts/e2e-api.mjs               # テスト用 DB に繋いだ API 付きの dev サーバー(-p 3100)に対して、一覧・作成・更新・削除・承認・却下を画面操作で通す（下記）
@@ -61,7 +61,7 @@ node scripts/e2e-api.mjs               # テスト用 DB に繋いだ API 付き
 
 ### API を使った結合確認
 
-テスト用の MySQL（本番ではない。`docs/api/README.md` の「実行」と同じ手順でスキーマとユーザーを作る）に繋いだ API 付きの dev サーバーを、`AUTH_SECRET` と `ALLOWED_SUBS=e2e-owner`、`AUTH_SHARED_SECRET`、`ADMIN_API_BASE_URL=http://127.0.0.1:3100` を付けて `npm run dev -- -p 3100` で起動し、`node scripts/e2e-api.mjs` を実行する。
+テスト用の MySQL（本番ではない。`docs/api/README.md` の「実行」と同じ手順でスキーマとユーザーを作る）に繋いだ API 付きの dev サーバーを、`AUTH_SECRET` と `ALLOWED_SUBS=e2e-owner`、`AUTH_SHARED_SECRET`、`ADMIN_API_BASE_URL=http://127.0.0.1:3100` を付けて `pnpm run dev -- -p 3100` で起動し、`node scripts/e2e-api.mjs` を実行する。
 
 ## デプロイ
 

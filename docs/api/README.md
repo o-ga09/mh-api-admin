@@ -7,9 +7,9 @@ MH-API の MySQL を読み書きする管理画面用の API。Next.js は UI �
 
 ```sh
 # 検証（警告・エラーなし）
-npx @redocly/cli@2.87.0 lint docs/api/openapi.yaml --config docs/api/redocly.yaml
+pnpm --package=@redocly/cli@2.87.0 dlx redocly lint docs/api/openapi.yaml --config docs/api/redocly.yaml
 # 単一の HTML を生成（_site/ は .gitignore 済み）
-npx @redocly/cli@2.87.0 build-docs docs/api/openapi.yaml --config docs/api/redocly.yaml -o _site/index.html
+pnpm --package=@redocly/cli@2.87.0 dlx redocly build-docs docs/api/openapi.yaml --config docs/api/redocly.yaml -o _site/index.html
 ```
 
 GitHub Pages の有効化は、リポジトリの Settings → Pages → Source を「GitHub Actions」にする（初回のみ）。
@@ -48,7 +48,7 @@ internal/testdb     テスト・ローカル用の MySQL（MH-API のテーブ�
 ### route.go
 
 - ハンドラの実体は `internal/httpapi.Server` の 1 か所だけ。入口は `route.go`（エンドポイントごと）で、それぞれが `Server.Handle(handler, "type", "id")` で共通ミドルウェアを適用する（単体の Go サーバーは持たない。Next.js アプリごと自宅 k3s クラスタに置いて動かしている。[ADR-0006](../adr/0006-db-access-via-go-gorm-functions.md)、[ADR-0008](../adr/0008-run-on-k3s-instead-of-vercel.md)）。
-- `route.go` の配置・メソッド・動的セグメント名は `Server.Routes()` の表と一致しなければならない。`internal/httpapi/routes_test.go` が検査する。OpenAPI のパス・メソッドとの対応は `lib/api/routes.test.ts`（`npm test`）が `route.go` / 中継の `route.ts` の両方について検査する（`route.go` は Next.js のラッパー越しにしか動かせず、`go vet ./app/...` は括弧を含むディレクトリ名のため使えない）。
+- `route.go` の配置・メソッド・動的セグメント名は `Server.Routes()` の表と一致しなければならない。`internal/httpapi/routes_test.go` が検査する。OpenAPI のパス・メソッドとの対応は `lib/api/routes.test.ts`（`pnpm test`）が `route.go` / 中継の `route.ts` の両方について検査する（`route.go` は Next.js のラッパー越しにしか動かせず、`go vet ./app/...` は括弧を含むディレクトリ名のため使えない）。
 - `next build` は全 `route.go` を 1 つの Go 実行ファイルにまとめる（ビルドには Go が要り、実行（`next start` / standalone）には要らない。Dockerfile の builder に Go 1.26 を入れている）。`internal/app.Admin()` は、そのプロセスで 1 回だけ初期化される。設定が不正なら全リクエストが 500（詳細はログのみ）。
 - Go のコードは `internal/` に置く。`internal/` の可視性ルールにより、モジュールルート（リポジトリルート）配下の `app/**/route.go` から import できる。
 - `go mod tidy` は `app/**` の `[type]` ディレクトリで失敗する。実行するときは `app/api` を一時的に退避する。
@@ -61,9 +61,9 @@ internal/testdb     テスト・ローカル用の MySQL（MH-API のテーブ�
 Go 1.26 以上が PATH に必要（`next dev` / `next build` で使う。`next start` は不要）。Turbopack（既定）が必須。本番のイメージは `docker build --platform linux/amd64 .`（[Dockerfile](../../Dockerfile)）。
 
 ```sh
-npm ci
+pnpm install --frozen-lockfile
 # DB・認証の環境変数を渡して起動する（.env.example 参照）
-npm run dev        # または npm run build && npm run start
+pnpm run dev        # または pnpm run build && pnpm run start
 ```
 
 ## 開発コマンド
@@ -77,7 +77,7 @@ golangci-lint run ./internal/...
 go test ./internal/...   # MySQL を使うテストは TEST_MYSQL_ADDR がなければスキップ
 docker compose up -d                                # mysql:8.0.28（localhost:33306）
 TEST_MYSQL_ADDR=127.0.0.1:33306 TEST_MYSQL_ROOT_PASSWORD=root go test ./internal/...
-npm run lint && npm run build                       # route.go のビルドも含む
+pnpm run lint && pnpm run build                       # route.go のビルドも含む
 ```
 
 MySQL を使うテストは、テストごとに使い捨てのスキーマとユーザーを作る。MH-API のテーブルは `internal/model` から作る GORM モデルへの `AutoMigrate`（MH-API の migration のコピーは持たない。制約は [internal/testdb/README.md](../../internal/testdb/README.md)）、管理画面専用テーブルも `internal/model/admin.go` の GORM モデルへの `AutoMigrate` で作り（`migrations/` と `cmd/migrate` は削除済み。[ADR-0009](../adr/0009-migrations-managed-in-mh-api-repo.md)）、Read / Write ユーザーで接続する。終了時に削除する。**本番には接続しない**（接続先は `TEST_MYSQL_ADDR` のみ）。`AutoMigrate` は本番に実行せず、`internal/testdb` に閉じている（`guard_test.go`）。
