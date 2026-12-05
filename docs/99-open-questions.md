@@ -17,7 +17,7 @@
 | Q9 | ヘルス取得対象 | 最小限: API の死活・応答時間、DB（MySQL）接続可否、R2 到達可否、`mh-api` の Pod / Deployment の正常 / 異常。Vertex AI の状態・詳細メトリクスは後続フェーズ。Pod の状態はクラスタ内の読み取り専用 ServiceAccount で取得する（RBAC は未作成。実装前チェックリスト） | [02-spec.md](02-spec.md) §5 |
 | Q10 | Vertex AI のモデルと抽出スキーマ | モデルは `gemini-4-hydrogen`、出力は JSON スキーマ指定、対象素材は既存データ種別すべて。JSON スキーマは実装時に DB テーブルから導出。使用量の上限は GCP の月額予算アラートに加え、アプリ側で 24 時間あたりのジョブ数（`EXTRACT_DAILY_LIMIT`）を制限する。モデル ID・リージョンは公式ドキュメントで確認済み（実装前チェックリスト。実機は未確認） | [ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md) |
 (adr/0001-nextjs-16-5-on-vercel-private.md)（ADR-0008 で置き換え。非公開の方針は引き継ぐ）, [ADR-0002](adr/0002-google-login-allowlist.md) |
-| Q12 | R2 の構成 | 非公開バケット1つ（`mh-api-admin-media`）、素材種別ごとにディレクトリを分ける。配信は署名付き URL | [ADR-0005](adr/0005-store-source-media-in-r2.md) |
+| Q12 | R2 の構成 | 非公開バケット1つ（`mh-api-admin`）、素材種別ごとにディレクトリを分ける。配信は署名付き URL | [ADR-0005](adr/0005-store-source-media-in-r2.md) |
 | Q13 | 許可リストの持ち方 | 環境変数にメールアドレスを持たせる。Google アカウントの識別には `sub` を使う | [ADR-0002](adr/0002-google-login-allowlist.md) |
 | Q14 | 抽出ジョブの実行基盤 | 決定: k3s の常駐プロセスなので、DB のジョブ行 + サーバー内のワーカー goroutine による非同期実行（2026-12-05。[ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md) の「実装」）。元の決定: まず同期で実装し、動画で関数の制限を超えたら非同期に切り出す | [ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md) |
 | Q15 | MH-API 本体との関係・バリデーションの重複 | バリデーションは管理画面側（Go）に持ち、MH-API 本体は変更しない。食い違う場合は管理画面側を本体に合わせる | [ADR-0003](adr/0003-direct-production-mysql-access.md) |

@@ -10,7 +10,7 @@ import (
 
 func withR2(c *config.Config) {
 	c.R2 = config.R2{
-		AccountID: "acct123", AccessKeyID: "AKIATEST", SecretAccessKey: "super-secret-key", Bucket: "mh-api-admin-media",
+		AccountID: "acct123", AccessKeyID: "AKIATEST", SecretAccessKey: "super-secret-key", Bucket: "mh-api-admin",
 		UploadExpiry: 10 * 60e9, ViewExpiry: 5 * 60e9, MaxImageBytes: 1 << 20, MaxVideoBytes: 1 << 30,
 	}
 }
@@ -29,7 +29,7 @@ func TestMediaUploadAndView(t *testing.T) {
 		t.Fatalf("media: %v", m)
 	}
 	u, err := url.Parse(body["url"].(string))
-	if err != nil || u.Host != "acct123.r2.cloudflarestorage.com" || u.Path != "/mh-api-admin-media/"+key || u.Query().Get("X-Amz-Expires") != "600" {
+	if err != nil || u.Host != "acct123.r2.cloudflarestorage.com" || u.Path != "/mh-api-admin/"+key || u.Query().Get("X-Amz-Expires") != "600" {
 		t.Fatalf("url: %v (%v)", body["url"], err)
 	}
 	if body["method"] != "PUT" || body["headers"].(map[string]any)["Content-Type"] != "image/png" || body["expiresAt"] == nil {
@@ -47,7 +47,7 @@ func TestMediaUploadAndView(t *testing.T) {
 	st, body = c.do("GET", "/api/admin/media/"+id+"/url", nil)
 	expect(t, st, 200, body)
 	u, _ = url.Parse(body["url"].(string))
-	if u.Path != "/mh-api-admin-media/"+key || u.Query().Get("X-Amz-Expires") != "300" || body["media"].(map[string]any)["key"] != key {
+	if u.Path != "/mh-api-admin/"+key || u.Query().Get("X-Amz-Expires") != "300" || body["media"].(map[string]any)["key"] != key {
 		t.Fatalf("view: %v", body)
 	}
 	st, body = c.do("GET", "/api/admin/media/9999/url", nil)

@@ -308,9 +308,11 @@ func TestAuthSignatureAndExpiry(t *testing.T) {
 		mutate func(*http.Request)
 	}{
 		{
-			name:   "署名シークレット不一致",
-			ts:     now,
-			mutate: func(r *http.Request) { r.Header.Set(middleware.HeaderSignature, middleware.Sign("wrong-secret-wrong-secret-wrong-00", now, c.sub, c.em, "POST", "/api/admin/data/monster")) },
+			name: "署名シークレット不一致",
+			ts:   now,
+			mutate: func(r *http.Request) {
+				r.Header.Set(middleware.HeaderSignature, middleware.Sign("wrong-secret-wrong-secret-wrong-00", now, c.sub, c.em, "POST", "/api/admin/data/monster"))
+			},
 		},
 		{
 			name:   "署名文字列改ざん",

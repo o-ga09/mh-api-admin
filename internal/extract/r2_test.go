@@ -17,7 +17,7 @@ func newFetcherAgainst(t *testing.T, h http.HandlerFunc) *R2Fetcher {
 	t.Helper()
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return &R2Fetcher{bucket: "mh-api-admin-media", client: s3.New(s3.Options{
+	return &R2Fetcher{bucket: "mh-api-admin", client: s3.New(s3.Options{
 		Region: "auto", BaseEndpoint: aws.String(srv.URL), UsePathStyle: true,
 		Credentials: credentials.NewStaticCredentialsProvider("AKIATEST", "secret", ""),
 	})}
@@ -26,9 +26,9 @@ func newFetcherAgainst(t *testing.T, h http.HandlerFunc) *R2Fetcher {
 func TestR2Fetcher(t *testing.T) {
 	f := newFetcherAgainst(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/mh-api-admin-media/images/ok.png":
+		case "/mh-api-admin/images/ok.png":
 			_, _ = io.WriteString(w, "0123456789")
-		case "/mh-api-admin-media/videos/big.mp4":
+		case "/mh-api-admin/videos/big.mp4":
 			_, _ = io.WriteString(w, "0123456789abcdef")
 		default:
 			w.Header().Set("Content-Type", "application/xml")

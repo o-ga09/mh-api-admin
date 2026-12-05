@@ -16,7 +16,7 @@ import (
 	"github.com/o-ga09/mh-api-admin/internal/testdb"
 )
 
-var testR2 = config.R2{AccountID: "acct123", AccessKeyID: "AKIATEST", SecretAccessKey: "super-secret-key", Bucket: "mh-api-admin-media"}
+var testR2 = config.R2{AccountID: "acct123", AccessKeyID: "AKIATEST", SecretAccessKey: "super-secret-key", Bucket: "mh-api-admin"}
 
 func parse(t *testing.T, raw string) *url.URL {
 	t.Helper()
@@ -39,7 +39,7 @@ func TestPresignPut(t *testing.T) {
 	if u.Scheme != "https" || u.Host != "acct123.r2.cloudflarestorage.com" {
 		t.Errorf("endpoint: %s://%s", u.Scheme, u.Host)
 	}
-	if u.Path != "/mh-api-admin-media/"+key {
+	if u.Path != "/mh-api-admin/"+key {
 		t.Errorf("path = %q", u.Path)
 	}
 	if q.Get("X-Amz-Algorithm") != "AWS4-HMAC-SHA256" {
@@ -98,7 +98,7 @@ func TestPresignGet(t *testing.T) {
 	}
 	u := parse(t, raw)
 	q := u.Query()
-	if u.Host != "acct123.r2.cloudflarestorage.com" || u.Path != "/mh-api-admin-media/videos/2026/12/04/x.mp4" {
+	if u.Host != "acct123.r2.cloudflarestorage.com" || u.Path != "/mh-api-admin/videos/2026/12/04/x.mp4" {
 		t.Errorf("url = %s", raw)
 	}
 	if q.Get("X-Amz-Expires") != "300" || q.Get("X-Amz-Signature") == "" {

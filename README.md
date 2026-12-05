@@ -37,7 +37,7 @@ node scripts/e2e-api.mjs               # テスト用 DB に繋いだ API 付き
 
 ### R2 へのブラウザからの直接アップロード（CORS の設定が要る）
 
-素材（画像・動画）は、サーバーを通さず、ブラウザが発行された署名付き URL へ**直接 PUT** する（`components/extract/UploadForm.tsx`。署名付き URL の発行は `POST /api/proxy/media/upload-url`）。素材のプレビュー（署名付き GET）も同じく、ブラウザから R2 へ直接つなぐ。このため、R2 のバケット（`mh-api-admin-media`）に **CORS の設定が必要**（Cloudflare ダッシュボード → R2 → バケット → Settings → CORS policy）:
+素材（画像・動画）は、サーバーを通さず、ブラウザが発行された署名付き URL へ**直接 PUT** する（`components/extract/UploadForm.tsx`。署名付き URL の発行は `POST /api/proxy/media/upload-url`）。素材のプレビュー（署名付き GET）も同じく、ブラウザから R2 へ直接つなぐ。このため、R2 のバケット（`mh-api-admin`）に **CORS の設定が必要**（Cloudflare ダッシュボード → R2 → バケット → Settings → CORS policy）:
 
 ```json
 [

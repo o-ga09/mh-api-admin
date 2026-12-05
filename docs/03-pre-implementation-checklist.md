@@ -43,7 +43,7 @@
 - [ ] 再起動後、Next.js が Go のプロセスを起動する前（最初の Go ルートへのリクエストの前）はワーカーが動かない点が運用上問題ないか（待機中のジョブは、画面を開けば拾われる）
 ### R2（素材のアップロード。API は実装済み）
 
-- [ ] **R2 バケットの CORS**: ブラウザから署名付き URL へ直接 PUT / GET するため、`mh-api-admin-media` に `https://admin.mh-api.com` からの PUT / GET を許す CORS が要る（Cloudflare の設定。コードからは確認できない）
+- [ ] **R2 バケットの CORS**: ブラウザから署名付き URL へ直接 PUT / GET するため、`mh-api-admin` に `https://admin.mh-api.com` からの PUT / GET を許す CORS が要る（Cloudflare の設定。コードからは確認できない）
 - [ ] **バケットが非公開であること**、署名なしの URL で取得できないこと（[ADR-0005](adr/0005-store-source-media-in-r2.md) の Confirmation）
 - [ ] 署名付き URL の有効期限（既定: アップロード 10 分、閲覧 5 分）とディレクトリ名（キーの構成）が運用に合うか
 

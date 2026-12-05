@@ -164,7 +164,7 @@
 | 認証（Auth.js） | `AUTH_SECRET`、`AUTH_GOOGLE_ID`、`AUTH_GOOGLE_SECRET`、`AUTH_URL`、`AUTH_TRUST_HOST` | `AUTH_URL=https://admin.mh-api.com` と `AUTH_TRUST_HOST=true` は Deployment の値、他は SealedSecret |
 | 認証（署名・許可リスト） | `AUTH_SHARED_SECRET`（32 文字以上）、`ALLOWED_EMAILS` / `ALLOWED_SUBS`（どちらか必須）、`AUTH_MAX_SKEW`（既定 5m） | SealedSecret（本番は `ALLOWED_EMAILS` のみ設定されている） |
 | DB | `DB_HOST`、`DB_PORT`、`DB_NAME`、`ADMIN_DB_NAME`（既定 `mh_admin`。本番は `DB_NAME` と同じ値）、`DB_READ_USER` / `DB_READ_PASSWORD`、`DB_WRITE_USER` / `DB_WRITE_PASSWORD`、`DB_TLS`（既定 false）、`DB_READ_MAX_CONNS` / `DB_WRITE_MAX_CONNS` / `DB_CONN_MAX_LIFETIME` | ホスト・DB 名は Deployment の値（`mysql.mysql.svc.cluster.local`、`mh-api-db`）、ユーザー・パスワードは SealedSecret。Cloudflare Access のサービストークンは使わない |
-| R2 | `R2_ACCOUNT_ID`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`R2_BUCKET`（既定 `mh-api-admin-media`）、`R2_UPLOAD_URL_TTL`、`R2_VIEW_URL_TTL`、`R2_MAX_IMAGE_BYTES`、`R2_MAX_VIDEO_BYTES` | 接続情報 3 つは SealedSecret。3 つとも空なら素材の API は 503 |
+| R2 | `R2_ACCOUNT_ID`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`R2_BUCKET`（既定 `mh-api-admin`）、`R2_UPLOAD_URL_TTL`、`R2_VIEW_URL_TTL`、`R2_MAX_IMAGE_BYTES`、`R2_MAX_VIDEO_BYTES` | 接続情報 3 つは SealedSecret。3 つとも空なら素材の API は 503 |
 | ヘルス | `HEALTH_API_URL`（既定 `https://api.mh-api.com/v1/health`）、`HEALTH_K8S_NAMESPACE`（既定 `mh-api`）、`HEALTH_CACHE_TTL`（既定 30s）、`HEALTH_TIMEOUT`（既定 5s） | 既定値のまま使う（Kubernetes API は Pod の ServiceAccount から自動で読む） |
 | 管理 API の呼び出し | `ADMIN_API_BASE_URL`、`ADMIN_API_TIMEOUT_MS`（既定 15000） | `http://127.0.0.1:3000`（同じ Pod）|
 | 開発 | `NEXT_PUBLIC_API_MOCKING=enabled`（MSW。本番ビルドでは無効）、`TEST_MYSQL_ADDR` / `TEST_MYSQL_ROOT_PASSWORD`（go test） | — |

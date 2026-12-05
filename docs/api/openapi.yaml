@@ -279,7 +279,7 @@ paths:
       tags: [media]
       summary: 素材のアップロード用（PUT）署名付き URL を発行
       description: |
-        非公開バケット（`mh-api-admin-media`、ADR-0005）への PUT 用の署名付き URL を返し、素材のメタデータ（`media`）を保存する。
+        非公開バケット（`mh-api-admin`、ADR-0005）への PUT 用の署名付き URL を返し、素材のメタデータ（`media`）を保存する。
         キーはサーバーが `<種別>s/<yyyy>/<mm>/<dd>/<uuid>.<拡張子>`（UTC の日付、拡張子は content-type から決める）で作る。ファイル名はキーに使わず、表示用に保存するだけ。
         URL は `Content-Type` と `Content-Length`（= `size`）を署名に含むので、クライアントは返した `headers` を付けて、`size` バイトの本体を PUT する。申告と違う型・サイズは R2 が拒否する。
         有効期限は既定 10 分（`R2_UPLOAD_URL_TTL`）。許可する content-type は、image: png / jpeg / webp / gif、video: mp4 / webm / quicktime（拡張子は png / jpg・jpeg / webp / gif / mp4 / webm / mov で、content-type と一致が必要）。
