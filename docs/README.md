@@ -32,6 +32,7 @@ docs/
 
 ## 関連リンク
 
+- 管理画面 API ドキュメント（OpenAPI）: https://o-ga09.github.io/mh-api-admin/
 - MH-API 本体: https://github.com/o-ga09/MH-API
 - API エンドポイント: https://api.mh-api.com/v1/
 - LP: https://mh-api.com/

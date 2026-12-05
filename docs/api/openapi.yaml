@@ -885,7 +885,7 @@ components:
       properties:
         id: { type: integer, format: int64, description: ジョブの id。ステージングの `jobId` はこの値の 10 進文字列 }
         mediaId: { type: integer, format: int64 }
-        media: { nullable: true, allOf: [{ $ref: "#/components/schemas/Media" }] }
+        media: { type: object, nullable: true, allOf: [{ $ref: "#/components/schemas/Media" }] }
         resource: { type: string, description: 抽出するデータ種別（テーブル名） }
         note: { type: string, nullable: true }
         status: { $ref: "#/components/schemas/JobStatus" }

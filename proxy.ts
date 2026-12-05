@@ -14,5 +14,5 @@ export default auth((req) => {
 });
 
 export const config = {
-  matcher: ["/((?!api/auth(?:/|$)|api/admin(?:/|$)|api/proxy(?:/|$)|_next/static|_next/image|favicon\\.ico$|robots\\.txt$).*)"],
+  matcher: ["/((?!api/auth(?:/|$)|api/admin(?:/|$)|api/proxy(?:/|$)|_next/static|_next/image|favicon\\.ico$|icon\\.svg$|robots\\.txt$).*)"],
 };

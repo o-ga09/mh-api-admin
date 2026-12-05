@@ -7,16 +7,20 @@
 
 ARG NODE_VERSION=24
 ARG GO_VERSION=1.26
+ARG PNPM_VERSION=10.20.0
 
 FROM golang:${GO_VERSION}-bookworm AS go
 
 #-----------------------------------------------
 FROM node:${NODE_VERSION}-bookworm-slim AS builder
 
+ARG PNPM_VERSION
+
 # slim には CA 証明書が無く、go mod download が proxy.golang.org に TLS 接続できないため入れる
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates \
- && rm -rf /var/lib/apt/lists/*
+ && rm -rf /var/lib/apt/lists/* \
+ && npm install -g pnpm@${PNPM_VERSION}
 
 COPY --from=go /usr/local/go /usr/local/go
 ENV PATH="/usr/local/go/bin:${PATH}" \
@@ -24,15 +28,15 @@ ENV PATH="/usr/local/go/bin:${PATH}" \
 
 WORKDIR /app
 
-COPY package.json package-lock.json ./
-RUN npm ci
+COPY package.json pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
 
 COPY go.mod go.sum ./
 # Next.js は Go を GOPROXY=off でコンパイルするため、先にモジュールをキャッシュへ取得しておく
 RUN go mod download
 
 COPY . .
-RUN npm run build
+RUN pnpm run build
 
 #-----------------------------------------------
 FROM node:${NODE_VERSION}-bookworm-slim AS runner
