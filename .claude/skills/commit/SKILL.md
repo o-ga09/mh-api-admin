@@ -5,7 +5,7 @@ description: >
   「コミットして」「変更をコミットして」「commitして」「コミットメッセージを作って」「変更を保存して」
   「ステージングしてコミット」「git commitして」と言われたときに必ずこのスキルを使用すること。
   feat/fix/chore/refactor/test/docs/perf/style/ci のプレフィックスを自動判定する。
-  Golangバックエンド・Next.jsフロントエンド・Flutterモバイルに対応。
+  Go 管理 API・Next.js 管理画面に対応。
 ---
 
 # コミットスキル
@@ -36,8 +36,9 @@ git diff --cached # ステージ済みの変更
 未ステージのファイルがあっても確認不要。そのまま全変更をステージして進む。
 
 ただし、以下のように**明らかに不自然な差分の組み合わせ**がある場合はコミット前にユーザーへ確認する:
-- Goバックエンドの変更に `package.json` / `package-lock.json` が混入
-- Reactフロントエンドの変更に `.go` ファイルや DB migration が混入
+- Go の変更に `package.json` / `package-lock.json` が混入
+- フロントエンドの変更に `.go` ファイルが混入
+- ブランチが `main` のまま（先に `<type>/<description>` ブランチを切る）
 - `.env` や秘密鍵など機密情報が含まれている
 
 それ以外は確認なしで進める。
@@ -66,23 +67,20 @@ git diff --cached # ステージ済みの変更
 
 変更のスコープを括弧内に記載する。省略も可能だが、モノレポや変更範囲が明確なときは記載する。
 
-**Golangバックエンドの例:**
-- `(api)` — HTTPハンドラ層
-- `(service)` — ビジネスロジック層
-- `(repository)` — データアクセス層
-- `(model)` — データ構造・ドメインモデル
-- `(middleware)` — 認証・ロギングなどのミドルウェア
-- `(migration)` — DBマイグレーション
+**Go の例:**
+- `(api)` — HTTP ハンドラ・ルーティング（`internal/httpapi`, `internal/handler`）
+- `(service)` — 業務ロジック（`internal/service`）
+- `(repository)` — データアクセス（`internal/repository`）
+- `(model)` — 型・項目定義・検証
+- `(middleware)` — 認証・署名検証
+- `(staging)` / `(media)` / `(audit)` — ステージング・R2 素材・監査ログ
 
-**Next.jsフロントエンド・Flutterモバイルの例:**
-- `(mobile)` — Flutter アプリ全般
+**Next.js・その他の例:**
+- `(ui)` — `components/ui` の共通部品
+- `(views)` — `components/views` の画面本体
+- `(lib)` — `lib/` のクライアント・クエリ・ドメイン
 - `(docs)` / `(claude)` — ドキュメント・`.claude/` 設定
-
-- `(ui)` または `(frontend)` — UIコンポーネント全般
-- `(components)` — 共通コンポーネント
-- `(pages)` — ページコンポーネント
-- `(hooks)` — カスタムフック
-- `(store)` — 状態管理
+- `(ci)` / `(infra)` — GitHub Actions・Dockerfile・k3s 関連
 
 ---
 
@@ -100,7 +98,7 @@ git diff --cached # ステージ済みの変更
 **subject のルール:**
 - 50文字以内
 - 動詞の原形で始める（英語の場合: add, fix, update, remove など）
-- 日本語でも可（プロジェクトの慣習に合わせる）
+- 日本語（直近のコミットは `ci: infra へ PR を作らず main に直接 push する (#27)` のように日本語）
 - 末尾にピリオドをつけない
 
 **body のルール（任意）:**

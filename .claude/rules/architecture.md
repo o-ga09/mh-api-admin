@@ -1,65 +1,43 @@
 # アーキテクチャルール
 
-## レイヤー構成と依存方向
+Go の管理 API（`internal/`、Echo v5 + GORM）と Next.js 16 の管理画面（App Router）の 2 層構成。API 仕様は `docs/api/openapi.yaml`、設計判断は `docs/adr/` が正。
 
-依存は必ず内側に向ける。外側のレイヤーが内側を知る。内側は外側を知らない。
+## Go のレイヤーと依存方向
 
 ```
-server → domain
-server → database/mysql  (直接 DB にアクセスする)
-database/mysql → domain  (ドメイン型を使うが、ドメインロジックを持たない)
+httpapi → handler(Adapter / Validator) → service → repository → db
+                                       ↘ staging / media / audit
+model（型・項目定義・検証）は各層から参照される。model は他層を import しない
 ```
 
-- `domain/` は `server/`, `database/` を import しない
-- `database/mysql/` はビジネスロジックを持たない（データの読み書きのみ）
+| パッケージ | 役割 |
+|---|---|
+| `internal/httpapi` | Echo のルーティング（`Server.Handler`）とハンドラ本体。`/api/admin/**` |
+| `internal/handler` | Echo と `net/http` のアダプタ、バリデータ、エラー → HTTP ステータス変換 |
+| `internal/middleware` | HMAC 署名検証などの認証ミドルウェア |
+| `internal/service` | 業務ロジック（データ CRUD・監査一覧）。sentinel エラーは `service/errors.go` |
+| `internal/repository` | GORM による読み書き。業務判断は持たない |
+| `internal/staging` / `internal/media` / `internal/audit` | ステージング承認・R2 署名付き URL・監査ログ |
+| `internal/model` | 型・項目定義（`definitions.go`）・検証 |
+| `internal/config` / `internal/db` / `internal/app` | 環境変数・DB 接続・起動 |
+| `internal/testdb` | テスト・ローカル用の DB 準備（AutoMigrate。本番には実行しない） |
 
-## ドメイン層のルール
+- 循環 import 禁止。内側（`model`）は外側を知らない
+- DB アクセスは `repository`（と、トランザクションを張る `service` / `staging`）に限る。ハンドラから直接 GORM を呼ばない
+- 設定は `internal/config` で一元管理し、グローバル変数でインスタンスを共有しない（コンストラクタで依存を渡す）
+- 本番のテーブル定義・マイグレーションは MH-API 本体のリポジトリが正（ADR-0007）。このリポジトリにマイグレーション SQL は置かない
 
-- エンティティは `internal/domain/<ドメイン名>/entity.go` に置く
-- バリデーションロジックはドメイン層のメソッドとして実装する
-- ドメイン間の依存は最小限にする。循環 import 禁止
+## トランザクション
 
-```go
-// 正: ドメイン型のメソッドとしてバリデーション
-func (u *User) Validate() error { ... }
+- 複数テーブルへの書き込み（例: 承認時の本番反映 + ステージング更新 + 監査ログ）は `Conns.Write.WithContext(ctx).Transaction(func(tx *gorm.DB) error {...})` の中で行う。クロージャ内は必ず `tx` を使う
+- バリデーションと入力チェックはトランザクション開始前に済ませる。R2 など非トランザクショナルな外部処理は外に置く
 
-// 誤: handler 層でバリデーション
-if user.UserID == "" { ... }
-```
+## 依存注入
 
-## データベース層のルール
+- 必須の依存はコンストラクタ引数で受け取り、メソッド内で nil ガードを書かない（`if s.repo == nil` のような防御的チェックは不要）
 
-- DB アクセスは `internal/database/mysql/` 配下のリポジトリ経由のみ
-- 各ドメインの CRUD は個別ファイルに分離する（例: `user.go`, `travel.go`）
-- 外部 API クライアント（Resend など）は `internal/external/` に置き、インターフェース越しに呼ぶ
-- ストレージ（Cloudflare R2）は `internal/storage/` に置く
+## フロントエンド
 
-## 設定・初期化のルール
-
-- 環境変数は `pkg/config/config.go` の `Config` 構造体で一元管理する（`caarlos0/env`）
-- `Config` は起動時に context に格納し、`config.GetCtxEnv(ctx)` で取得する
-- DB クライアントはコンストラクタで直接注入する（`mysql.NewUserDB()` など）
-
-## 依存注入のルール
-
-コンストラクタで受け取った依存はメソッド内で nil チェックしない。
-
-```go
-// 誤: メソッド内に nil ガードを書く
-func (s *travelserver) FindByID(c *gin.Context) {
-    if s.rdb == nil {
-        return
-    }
-    ...
-}
-
-// 正: コンストラクタで依存を受け取り、メソッドはそのまま使う
-func (s *travelserver) FindByID(c *gin.Context) {
-    res, err := s.rdb.Get(ctx, id)
-    ...
-}
-```
-
-- `if h.repo != nil`, `if h.client != nil` のような防御的チェックを実装メソッドに書かない
-- 必須の依存はコンストラクタ引数で明示し、nil を渡せないようにする
-- テスト用モックはインターフェースから `moq` で自動生成したものを使う
+- `app/(admin)/**/page.tsx` は params / searchParams を読んで `components/views/*` に渡すだけ。データ取得は views 側のクライアントコンポーネントで TanStack Query のフック（`lib/queries/*`）経由
+- ブラウザは Go の API を直接呼ばず、同一オリジンの `/api/proxy/**`（`lib/api/proxy.ts`）経由。署名シークレットはブラウザに渡さない
+- 詳細は `frontend.md` / `screen-implementation.md`

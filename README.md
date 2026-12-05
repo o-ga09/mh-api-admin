@@ -44,6 +44,12 @@ node scripts/e2e-api.mjs               # テスト用 DB に繋いだ API 付き
 
 テスト用の MySQL（本番ではない。`docs/api/README.md` の「実行」と同じ手順でスキーマとユーザーを作る）に繋いだ API 付きの dev サーバーを、`AUTH_SECRET` と `ALLOWED_SUBS=e2e-owner`、`AUTH_SHARED_SECRET`、`ADMIN_API_BASE_URL=http://127.0.0.1:3100` を付けて `npm run dev -- -p 3100` で起動し、`node scripts/e2e-api.mjs` を実行する。
 
+## デプロイ
+
+- 自宅 k3s クラスタ上のコンテナで動かす（Vercel は使わない。[ADR-0008](docs/adr/0008-run-on-k3s-instead-of-vercel.md)）。公開 URL は `admin.mh-api.com`
+- `Dockerfile`（builder で `next build` と Go のビルド、runner は `node server.js`。port 3000）をビルドし、`.github/workflows/image.yml` が `main` への push で `ghcr.io/o-ga09/mh-api-admin:<sha>` を push して、infra リポジトリの `manifests/mh-api-admin/deployment.yaml` の image tag を更新する。ArgoCD が本番へ反映する
+- 環境変数は infra の Deployment と SealedSecret `mh-api-admin-secret` で渡す（一覧は `.env.example` と [docs/02-spec.md](docs/02-spec.md) §7）。MySQL へはクラスタ内（`mysql.mysql.svc.cluster.local:3306`）から直接つなぐ
+
 ## マイグレーション
 
 - MH-API 本体のスキーマは MH-API リポジトリが唯一の正。テストとローカル開発の DB は、このリポジトリのモデルに対する GORM の `AutoMigrate` で作る（`internal/testdb`。本番には実行しない）

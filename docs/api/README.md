@@ -14,7 +14,7 @@ npx @redocly/cli@2.87.0 build-docs docs/api/openapi.yaml --config docs/api/redoc
 
 GitHub Pages の有効化は、リポジトリの Settings → Pages → Source を「GitHub Actions」にする（初回のみ）。
 
-Go は Next.js 16.5 の実験機能 **Go Route Handlers（`route.go`）** として、`app/api/admin/**/route.go` に **エンドポイントごと**（1 パス = 1 ディレクトリ）に置いている。URL は `/api/admin/...`。ルーティングは Next.js のファイルルーティングで、catch-all（`[...path]`）は使わない（本番を k3s に移し、Vercel の Function 数の上限がなくなったため）。
+Go は Next.js 16.5 の実験機能 **Go Route Handlers（`route.go`）** として、`app/api/admin/**/route.go` に **エンドポイントごと**（1 パス = 1 ディレクトリ）に置いている。URL は `/api/admin/...`。ルーティングは Next.js のファイルルーティングで、catch-all（`[...path]`）は使わない（一時期 Vercel の Hobby プランの Function 数の上限（12）のためキャッチオールにしていたが、k3s で動かす現在はこの制約がない。[ADR-0008](../adr/0008-run-on-k3s-instead-of-vercel.md)、Issue #29）。本番は自宅 k3s クラスタ上のコンテナで、ブラウザは `/api/proxy/**` を呼び、中継が同じ Pod 内の `/api/admin/**` へ署名付きで渡す。
 
 ## 構成
 
@@ -28,7 +28,7 @@ internal/handler    net/http と Echo v5 のアダプタ（Handle、Validator、
 internal/middleware echo.MiddlewareFunc の共通スタック（リクエスト ID・復旧・ログ・本文サイズ制限・HMAC 署名認証 + 許可リスト）
 internal/config     環境変数からの設定
 internal/db         Read / Write の 2 つの GORM 接続
-internal/model      データ種別の定義（15 テーブル）・検証・管理画面専用スキーマのモデル
+internal/model      データ種別の定義（15 テーブル）・検証・管理画面専用テーブル（ステージング・監査・素材）のモデル
 internal/repository GORM でのテーブル操作（接続は呼び出し側が渡す）
 internal/service    検証 + トランザクション + 監査ログ（Echo に依存しない）
 internal/audit      監査ログの記録
@@ -46,18 +46,18 @@ internal/testdb     テスト・ローカル用の MySQL（MH-API のテーブ�
 
 ### route.go
 
-- ハンドラの実体は `internal/httpapi.Server` の 1 か所だけ。入口は `route.go`（エンドポイントごと）で、それぞれが `Server.Handle(handler, "type", "id")` で共通ミドルウェアを適用する（単体の Go サーバーは持たない。Next.js アプリごと自宅クラスタ（k3s）に置く。[ADR-0006](../adr/0006-db-access-via-go-gorm-functions.md)）。
+- ハンドラの実体は `internal/httpapi.Server` の 1 か所だけ。入口は `route.go`（エンドポイントごと）で、それぞれが `Server.Handle(handler, "type", "id")` で共通ミドルウェアを適用する（単体の Go サーバーは持たない。Next.js アプリごと自宅 k3s クラスタに置いて動かしている。[ADR-0006](../adr/0006-db-access-via-go-gorm-functions.md)、[ADR-0008](../adr/0008-run-on-k3s-instead-of-vercel.md)）。
 - `route.go` の配置・メソッド・動的セグメント名は `Server.Routes()` の表と一致しなければならない。`internal/httpapi/routes_test.go` が検査する。OpenAPI のパス・メソッドとの対応は `lib/api/routes.test.ts`（`npm test`）が `route.go` / 中継の `route.ts` の両方について検査する（`route.go` は Next.js のラッパー越しにしか動かせず、`go vet ./app/...` は括弧を含むディレクトリ名のため使えない）。
-- `next build` は全 `route.go` を 1 つの Go 実行ファイルにまとめる。`internal/app.Admin()` は、そのプロセスで 1 回だけ初期化される。設定が不正なら全リクエストが 500（詳細はログのみ）。
+- `next build` は全 `route.go` を 1 つの Go 実行ファイルにまとめる（ビルドには Go が要り、実行（`next start` / standalone）には要らない。Dockerfile の builder に Go 1.26 を入れている）。`internal/app.Admin()` は、そのプロセスで 1 回だけ初期化される。設定が不正なら全リクエストが 500（詳細はログのみ）。
 - Go のコードは `internal/` に置く。`internal/` の可視性ルールにより、モジュールルート（リポジトリルート）配下の `app/**/route.go` から import できる。
 - `go mod tidy` は `app/**` の `[type]` ディレクトリで失敗する。実行するときは `app/api` を一時的に退避する。
 
 ## 実行
 
-事前に MySQL 側で、管理画面専用のテーブルの作成（本番は MH-API リポジトリの PR で追加する。ローカルは `make dev-db`）と、Read / Write ユーザーの作成（`internal/testdb/grants.sql.tmpl` の値を置換して管理者が実行）が必要。API のユーザーには DDL 権限を与えない。本番のテーブルは MH-API 側のマイグレーションで作る。GRANT の手順は [04-migrations.md](../04-migrations.md)。
+事前に MySQL 側で、管理画面専用のテーブルの作成（本番は MH-API リポジトリの PR で追加する。**未作成**。ローカルは `make dev-db`）と、Read / Write ユーザーの作成（`internal/testdb/grants.sql.tmpl` の値を置換して管理者が実行）が必要。API のユーザーには DDL 権限を与えない。本番のテーブルは MH-API 側のマイグレーションで作る。GRANT の手順は [04-migrations.md](../04-migrations.md)。
 
 
-Go 1.26 以上が PATH に必要（`next dev` / `next build` で使う。`next start` は不要）。Turbopack（既定）が必須。
+Go 1.26 以上が PATH に必要（`next dev` / `next build` で使う。`next start` は不要）。Turbopack（既定）が必須。本番のイメージは `docker build --platform linux/amd64 .`（[Dockerfile](../../Dockerfile)）。
 
 ```sh
 npm ci
@@ -79,4 +79,4 @@ TEST_MYSQL_ADDR=127.0.0.1:33306 TEST_MYSQL_ROOT_PASSWORD=root go test ./internal
 npm run lint && npm run build                       # route.go のビルドも含む
 ```
 
-MySQL を使うテストは、テストごとに使い捨てのスキーマとユーザーを作る。MH-API のテーブルは `internal/model` から作る GORM モデルへの `AutoMigrate`（MH-API の migration のコピーは持たない。制約は [internal/testdb/README.md](../../internal/testdb/README.md)）、管理画面専用スキーマは `migrations/*.sql` を cmd/migrate と同じ sql-migrate で流し、Read / Write ユーザーで接続する。終了時に削除する。**本番には接続しない**（接続先は `TEST_MYSQL_ADDR` のみ）。`AutoMigrate` は本番に実行せず、`internal/testdb` に閉じている（`guard_test.go`）。
+MySQL を使うテストは、テストごとに使い捨てのスキーマとユーザーを作る。MH-API のテーブルは `internal/model` から作る GORM モデルへの `AutoMigrate`（MH-API の migration のコピーは持たない。制約は [internal/testdb/README.md](../../internal/testdb/README.md)）、管理画面専用テーブルも `internal/model/admin.go` の GORM モデルへの `AutoMigrate` で作り（`migrations/` と `cmd/migrate` は削除済み。[ADR-0009](../adr/0009-migrations-managed-in-mh-api-repo.md)）、Read / Write ユーザーで接続する。終了時に削除する。**本番には接続しない**（接続先は `TEST_MYSQL_ADDR` のみ）。`AutoMigrate` は本番に実行せず、`internal/testdb` に閉じている（`guard_test.go`）。

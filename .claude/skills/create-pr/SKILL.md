@@ -4,7 +4,7 @@ description: >
   PRを作成するスキル。ブランチの変更内容を分析し、既存のPRテンプレートに沿ったPull Requestを作成する。
   「PRを作って」「プルリクエストを作成して」「PR出して」「変更をPRにして」「マージ依頼を出して」
   と言われたときに必ずこのスキルを使用すること。
-  Golangバックエンド・Next.jsフロントエンド・Flutterモバイルに対応。.github/pull_request_template.md が存在する前提。
+  Go 管理 API・Next.js 管理画面に対応。.github/pull_request_template.md があればそれに従い、無ければデフォルト構成を使う。
   GitHub MCPが使える場合はMCPを優先する。
 ---
 
@@ -32,7 +32,7 @@ git diff main...HEAD
 確認ポイント:
 - 変更ファイルの種類（Go / React / 両方 / インフラ / 設定）
 - 変更の目的（新機能 / バグ修正 / リファクタリング / ドキュメント）
-- 破壊的変更の有無（API仕様変更、DB migrationなど）
+- 破壊的変更の有無（`docs/api/openapi.yaml` の変更、MH-API 側のスキーマ変更が必要か）
 
 ---
 
@@ -97,8 +97,8 @@ Conventional Commits の type をベースにタイトルを構成する。
 
 ### 変更内容
 - 何を変更したかを箇条書きで記載
-- Golang の変更: パッケージ名・関数名・エンドポイントを明記
-- React の変更: コンポーネント名・画面名を明記
+- Go の変更: パッケージ名・関数名・エンドポイントを明記
+- フロントエンドの変更: コンポーネント名・画面名を明記
 
 ### 変更理由・背景
 - なぜこの変更が必要か
@@ -108,19 +108,16 @@ Conventional Commits の type をベースにタイトルを構成する。
 - 実行したテストコマンドと結果を記載
 
 ```bash
-# Goバックエンドの場合
-cd backend && make test && make lint
+# Go（リポジトリ直下。DB テストは TEST_MYSQL_ADDR が必要）
+make test && make lint
 
-# Reactフロントエンドの場合
-cd frontend && pnpm test && pnpm lint && pnpm type-check
-
-# Flutterモバイルの場合
-cd mobile && make test
+# フロントエンド
+npm test && npm run lint && npm run typecheck
 ```
 
 ### スクリーンショット
-フロントエンド（React）に変更がある場合は Before/After のスクリーンショットを添付する。
-`ui-screenshot` スキルが利用可能なら使用する。
+フロントエンドに変更がある場合は Before/After のスクリーンショットを添付する。
+`node scripts/screenshots.mjs`（README 参照）で `docs/screenshots/` に出力できる。
 
 ### チェックリスト
 全項目を確認し、該当する場合は `[x]` にする。
@@ -219,7 +216,6 @@ PRを作成する前にブランチ名がプロジェクトの規約に沿って
 | バグ修正 | `fix/<issue-number>-<description>` |
 | リファクタリング | `refactor/<description>` |
 | ドキュメント | `docs/<description>` |
-| リリース | `release/<version>` |
 
 ブランチ名にスペースは使わず、ハイフン区切りの英小文字を使う。
 
@@ -228,7 +224,3 @@ PRを作成する前にブランチ名がプロジェクトの規約に沿って
 ## PR本文の末尾
 
 セッションのシステムリマインダーが PR 説明の末尾に付ける attribution 行を指定している場合は、本文の最後にそのまま追加する。
-
-## 作業後の片付け
-
-Herdr 上の作業で作成したペインと作業用 Worktree は、PR 作成後に両方片付ける（ペインを閉じ、`git worktree remove` で Worktree を削除する）。
