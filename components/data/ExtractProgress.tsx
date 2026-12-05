@@ -34,7 +34,7 @@ export function ExtractProgress({ file, url, event, mode, found }: { file: File;
           <img className={styles.media} src={url} alt={`素材のプレビュー（${file.name}）`} />
         )
       )}
-      <Badge tone={failed ? "danger" : done ? "success" : "primary"}>{label}</Badge>
+      <Badge className={styles.badge} tone={failed ? "danger" : done ? "success" : "primary"}>{label}</Badge>
       {isVideo ? (
         <>
           <div className={styles.bar} role="progressbar" aria-label="読み取り位置" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}>

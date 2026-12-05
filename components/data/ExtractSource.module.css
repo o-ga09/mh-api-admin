@@ -1,6 +1,7 @@
 .panel { display: flex; flex-wrap: wrap; gap: var(--space-5); align-items: flex-start; }
 .preview { flex: 1 1 18rem; max-width: 26rem; display: flex; flex-direction: column; gap: var(--space-3); }
 .media { width: 100%; max-height: 14rem; object-fit: contain; border-radius: var(--radius-md); background: var(--color-border); }
+.badge { align-self: flex-start; }
 .bar { height: 0.375rem; border-radius: var(--radius-xs); background: var(--color-border); overflow: hidden; }
 .barFill { height: 100%; background: var(--color-primary); transition: width 0.3s ease; }
 .readout { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); }
