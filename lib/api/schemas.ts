@@ -61,12 +61,33 @@ export const AuditEntrySchema = z.object({
 
 export const AuditPageSchema = pageOf(AuditEntrySchema);
 
+const checkOf = {
+  status: z.enum(["ok", "error", "unconfigured", "unavailable"]),
+  responseMs: z.number().nullish().transform((v) => v ?? null),
+  checkedAt: z.string(),
+  error: z.string().nullish().transform((v) => v ?? null),
+};
+
 export const HealthSchema = z.object({
-  db: z.object({
-    status: z.enum(["ok", "error"]),
-    responseMs: z.number(),
-    checkedAt: z.string(),
-    error: z.string().nullish().transform((v) => v ?? null),
+  api: z.object(checkOf),
+  db: z.object(checkOf),
+  r2: z.object(checkOf),
+  k8s: z.object({
+    ...checkOf,
+    namespace: z.string(),
+    deployments: z.array(z.object({ name: z.string(), desired: z.number(), ready: z.number(), status: z.enum(["ok", "error"]), note: z.string().nullish().transform((v) => v ?? undefined) })),
+    pods: z.array(
+      z.object({
+        name: z.string(),
+        app: z.string().nullish().transform((v) => v ?? ""),
+        phase: z.string(),
+        ready: z.string(),
+        restarts: z.number(),
+        startedAt: z.string().nullish().transform((v) => v ?? null),
+        status: z.enum(["ok", "error"]),
+        note: z.string().nullish().transform((v) => v ?? undefined),
+      }),
+    ),
   }),
 });
 

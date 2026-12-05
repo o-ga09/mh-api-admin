@@ -24,3 +24,9 @@ export function mockFetch(handler: (call: Call) => Response | Promise<Response>)
 
 /** fetch のモック（mockFetch）に繋がる、絶対 URL のベースのクライアント */
 export const testApi = () => new AdminApiClient({ baseUrl: "http://app.test/api/proxy" });
+
+/** GET /health の応答（4 項目とも正常。k8s は Deployment 1 件） */
+export function healthBody() {
+  const ok = { status: "ok", responseMs: 3, checkedAt: "2026-12-04T00:00:00Z" };
+  return { api: ok, db: ok, r2: ok, k8s: { ...ok, namespace: "mh-api", deployments: [{ name: "mh-api", desired: 1, ready: 1, status: "ok" }], pods: [] } };
+}

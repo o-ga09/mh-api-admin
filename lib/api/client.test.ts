@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AdminApiClient } from "./client.ts";
 import { ApiError, ApiNetworkError, ApiResponseError } from "./errors.ts";
-import { json, mockFetch, testApi } from "./test-helpers.ts";
+import { healthBody, json, mockFetch, testApi } from "./test-helpers.ts";
 
 const rec = (id: number, values: Record<string, string | number | null> = { monster_id: `m${id}` }) => ({ id, values, createdAt: "2026-10-01T01:00:00Z", updatedAt: null, deletedAt: null });
 const err = (status: number, code: string, message: string, fields?: { field: string; message: string }[]) =>
@@ -87,12 +87,13 @@ test("audit: filters and paging", async () => {
 test("health and media endpoints", async () => {
   const media = { id: 9, kind: "image", key: "images/2026/12/04/x.png", filename: "boss.png", contentType: "image/png", size: 10, createdAt: "2026-12-04T00:00:00Z" };
   await withFetch((c) => {
-    if (c.url.endsWith("/health")) return json({ db: { status: "ok", responseMs: 3, checkedAt: "2026-12-04T00:00:00Z" } });
+    if (c.url.endsWith("/health")) return json(healthBody());
     if (c.url.endsWith("/upload-url")) return json({ media, url: "https://r2.example/put", method: "PUT", headers: { "Content-Type": "image/png" }, expiresAt: "2026-12-04T00:10:00Z" }, { status: 201 });
     return json({ media, url: "https://r2.example/get", expiresAt: "2026-12-04T00:05:00Z" });
   }, async (m) => {
     const api = testApi();
-    assert.equal((await api.getHealth()).db.status, "ok");
+    const h = await api.getHealth();
+    assert.deepEqual([h.db.status, h.r2.status, h.k8s.deployments[0].name], ["ok", "ok", "mh-api"]);
     const up = await api.issueUploadUrl({ kind: "image", filename: "boss.png", contentType: "image/png", size: 10 });
     assert.deepEqual([up.method, up.headers["Content-Type"], up.media.id], ["PUT", "image/png", 9]);
     assert.equal((await api.issueViewUrl(9)).url, "https://r2.example/get");
@@ -150,7 +151,7 @@ test("unknown extra fields in responses are ignored", async () => {
 });
 
 test("requests go to the same-origin proxy with the session cookie and never carry signing headers", async () => {
-  await withFetch(() => json({ db: { status: "ok", responseMs: 3, checkedAt: "2026-12-04T00:00:00Z" } }), async (m) => {
+  await withFetch(() => json(healthBody()), async (m) => {
     await new AdminApiClient().getHealth(); // 既定のベースは /api/proxy（相対 URL）
     assert.equal(m.calls[0].url, "/api/proxy/health");
     assert.equal(m.calls[0].headers.get("X-Admin-Signature"), null);

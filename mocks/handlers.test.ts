@@ -86,6 +86,9 @@ test("media: upload URL points at the mock R2 host (PUT accepted), view URL retu
   assert.ok(view.url.startsWith("data:image/svg+xml"));
 });
 
-test("health reports the database as up", async () => {
-  assert.equal((await api.getHealth()).db.status, "ok");
+test("health reports every item", async () => {
+  const h = await api.getHealth();
+  assert.deepEqual([h.api.status, h.db.status, h.r2.status, h.k8s.status], ["ok", "ok", "ok", "ok"]);
+  assert.equal(h.k8s.namespace, "mh-api");
+  assert.ok(h.k8s.deployments.length > 0 && h.k8s.pods.length > 0);
 });
