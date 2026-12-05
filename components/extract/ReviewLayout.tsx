@@ -2,8 +2,8 @@ import { FileImage, FileVideo } from "lucide-react";
 import type { ReactNode } from "react";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { Text } from "@/components/ui/Layout";
-import { UnconnectedBadge } from "@/components/ui/Unconnected";
 import type { UserError } from "@/lib/api/errors";
+import { jobSourceName } from "@/lib/domain/job-view";
 import type { ExtractionJob } from "@/lib/domain/types";
 import { formatFullDateTime } from "@/lib/format";
 import styles from "./CandidateReview.module.css";
@@ -28,7 +28,7 @@ export interface MediaPreview {
 }
 
 interface Props {
-  /** 抽出ジョブ（未接続のモック）。API にジョブが無いので、手動登録の候補では null */
+  /** 抽出ジョブ。手動登録の候補（ジョブを通らない）では null */
   job: ExtractionJob | null;
   tableLabel: string;
   media: MediaPreview | null;
@@ -39,7 +39,7 @@ interface Props {
 const formatSize = (b: number) => (b > 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
 export function JobSource({ job, tableLabel, media, mediaError }: Props) {
-  const kind = media?.kind ?? job?.sourceKind ?? "image";
+  const kind = media?.kind ?? job?.media?.kind ?? "image";
   return (
     <Card className={styles.source}>
       <CardHeader title="元素材" />
@@ -55,8 +55,8 @@ export function JobSource({ job, tableLabel, media, mediaError }: Props) {
         ) : (
           <>
             {kind === "video" ? <FileVideo size={36} aria-hidden="true" /> : <FileImage size={36} aria-hidden="true" />}
-            <span>{job?.sourceName ?? "素材なし"}</span>
-            <span>{mediaError ? `プレビューを表示できません: ${mediaError.title}` : job ? "（モックのジョブ。実際の素材はありません）" : "この候補には素材が紐づいていません"}</span>
+            <span>{job ? jobSourceName(job) : "素材なし"}</span>
+            <span>{mediaError ? `プレビューを表示できません: ${mediaError.title}` : "この候補には素材が紐づいていません"}</span>
           </>
         )}
       </div>
@@ -70,10 +70,12 @@ export function JobSource({ job, tableLabel, media, mediaError }: Props) {
         <dt>対象</dt><dd>{tableLabel}</dd>
         {job ? (
           <>
-            <dt>ジョブ</dt><dd><UnconnectedBadge label="未接続（モック）" /></dd>
-            <dt>R2 キー</dt><dd><Text mono>{job.sourceKey}</Text></dd>
+            <dt>ジョブ</dt><dd>#{job.id}（実行 {job.attempts} 回）</dd>
+            {job.media ? <><dt>R2 キー</dt><dd><Text mono>{job.media.key}</Text></dd></> : null}
             <dt>モデル</dt><dd><Text mono>{job.model}</Text></dd>
-            <dt>作成</dt><dd>{formatFullDateTime(job.createdAt)}</dd>
+            {job.note ? <><dt>ヒント</dt><dd>{job.note}</dd></> : null}
+            {job.inputTokens !== null ? <><dt>トークン</dt><dd>入力 {job.inputTokens} ・ 出力 {job.outputTokens ?? "—"}</dd></> : null}
+            <dt>作成</dt><dd>{formatFullDateTime(job.createdAt)}（{job.createdBy}）</dd>
           </>
         ) : null}
       </dl>

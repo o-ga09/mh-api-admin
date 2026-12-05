@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { toPayload, toText, validate } from "./form.ts";
+import { buildCorrected, changedKeys, payloadText, toFieldValue, toPayload, toText, validate } from "./form.ts";
 import { getTableDef } from "./schema.ts";
 
 const monster = getTableDef("monster")!.fields;
@@ -37,4 +37,29 @@ test("toPayload (edit): integer fields are compared as text and sent as numbers"
 
 test("toText", () => {
   assert.deepEqual([toText(null), toText(undefined), toText(0), toText("x")], ["", "", "0", "x"]);
+});
+
+test("buildCorrected: replaces only edited fields, keeps the rest of the payload (including unknown keys)", () => {
+  const payload = { monster_id: "m1", name: "", element: "火", extra: "モデルが出した余分な項目" };
+  assert.deepEqual(buildCorrected(monster, payload, { name: "リオレウス" }), { monster_id: "m1", name: "リオレウス", element: "火", extra: "モデルが出した余分な項目" });
+  assert.deepEqual(buildCorrected(monster, payload, { element: "" }), { ...payload, element: null }); // 空にした任意項目は null
+});
+
+test("toFieldValue: integers become numbers, a non-integer is sent as text so the API can report it", () => {
+  assert.equal(toFieldValue({ type: "number" }, "60"), 60);
+  assert.equal(toFieldValue({ type: "number" }, "-3"), -3);
+  assert.equal(toFieldValue({ type: "number" }, "1.5"), "1.5");
+  assert.equal(toFieldValue({ type: "number" }, "abc"), "abc");
+  assert.equal(toFieldValue({ type: "number" }, " "), null);
+  assert.equal(toFieldValue({ type: "text" }, "60"), "60");
+});
+
+test("changedKeys / payloadText: compare against the payload as shown in the input", () => {
+  const payload = { monster_id: "m1", name: "リオ", element: null, defense: 60 };
+  assert.equal(payloadText(null), "");
+  assert.equal(payloadText(60), "60");
+  assert.deepEqual(changedKeys(monster, payload, { name: "リオ", element: "" }), []); // 見た目が同じなら変更なし
+  assert.deepEqual(changedKeys(monster, payload, { name: "リオレウス", element: "火" }), ["name", "element"]);
+  assert.deepEqual(changedKeys(armor, payload, { defense: "60" }), []);
+  assert.deepEqual(changedKeys(armor, payload, { defense: "61" }), ["defense"]);
 });

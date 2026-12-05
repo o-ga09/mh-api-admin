@@ -114,5 +114,61 @@ await page.goto(`${BASE}/audit?operation=create`);
 await page.getByText(/承認 #\d+/).first().waitFor();
 step("approved row is in production table; rejected has reason; audit shows approval");
 
+// 抽出候補のレビュー: 手動登録した候補（検証エラー）を、画面で直して保存 → 再読み込みしても残る → 承認 → 本番へ
+const rid = `e2e-r${Date.now().toString(36)}`.slice(0, 10);
+await stage({ monster_id: rid, name: "" });
+await page.getByRole("link", { name: "候補を確認する" }).click();
+await page.waitForURL(/\/extract\/jobs\/manual-/);
+await page.getByText("必須です").first().waitFor();
+assert.equal(await page.getByRole("button", { name: "承認して反映", exact: true }).isDisabled(), true);
+await page.fill('input[id$="-name"]', "E2E 修正して承認");
+await page.getByRole("button", { name: "修正を保存" }).click();
+await page.getByText("修正を保存しました").waitFor();
+await page.reload();
+assert.equal(await page.inputValue('input[id$="-name"]'), "E2E 修正して承認"); // 保存した修正（corrected）が API に残っている
+await page.getByText("修正済み").first().waitFor();
+await page.getByRole("button", { name: "承認して反映", exact: true }).click();
+await page.getByRole("dialog").getByRole("button", { name: "承認して反映する" }).click();
+await page.getByText("承認して本番に反映しました").waitFor();
+await page.goto(`${BASE}/data/monster?q=${rid}`);
+await page.getByText("E2E 修正して承認").first().waitFor();
+step("review: edit -> save corrected -> persisted -> approve writes the corrected values");
+
+// 抽出ジョブ: DB のジョブの一覧は API から。ジョブが無ければ空表示
+await page.goto(`${BASE}/extract/jobs`);
+await page.getByRole("heading", { name: "抽出ジョブ" }).waitFor();
+assert.equal(await page.getByText("未接続").count(), 0);
+step("jobs list (API)");
+
+// Vertex AI と R2 が（ダミーの値で）設定されたサーバーのとき: ジョブを作ると、ワーカーが R2 から取得できず失敗する → 画面で理由を確認し、再実行できる。
+// 実際の Vertex AI と R2 には接続しない（E2E_EXTRACTION=1 のとき。サーバーに R2_ACCOUNT_ID などのダミーと VERTEX_PROJECT、EXTRACT_RETRY_BACKOFF=100ms を渡しておく）
+if (process.env.E2E_EXTRACTION === "1") {
+  const post = (path, data) => ctx.request.post(`${BASE}${path}`, { data, headers: { Origin: BASE } });
+  const up = await (await post("/api/proxy/media/upload-url", { kind: "image", filename: "e2e.png", contentType: "image/png", size: 4 })).json();
+  const jobRes = await post("/api/proxy/extraction/jobs", { mediaId: up.media.id, resource: "monster" });
+  assert.equal(jobRes.status(), 201);
+  const job = await jobRes.json();
+  await page.goto(`${BASE}/extract/jobs/${job.id}`);
+  await page.getByText("抽出に失敗しました").waitFor({ timeout: 60_000 });
+  await page.getByText("R2 から素材を取得できませんでした").waitFor();
+  await page.getByRole("button", { name: `ジョブ #${job.id} を再実行` }).click();
+  // 再実行で 2 回目の実行になり、再び失敗する（ダミーの R2）まで、API の状態を見て待つ
+  let done;
+  for (let i = 0; i < 120; i++) {
+    done = await (await ctx.request.get(`${BASE}/api/proxy/extraction/jobs/${job.id}`)).json();
+    if (done.attempts === 2 && done.status === "failed") break;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  assert.deepEqual([done.attempts, done.status], [2, "failed"]);
+  await page.goto(`${BASE}/extract/jobs?status=failed`);
+  await page.getByRole("link", { name: "e2e.png" }).first().waitFor();
+  step("extraction job (real worker): fails visibly, retry runs it again");
+} else {
+  // 未設定のサーバー: ジョブの作成は 503（未設定）で、状態を偽らない
+  const res = await ctx.request.post(`${BASE}/api/proxy/extraction/jobs`, { data: { mediaId: 1, resource: "monster" }, headers: { Origin: BASE } });
+  assert.ok([503, 422].includes(res.status()), `unexpected status ${res.status()}`);
+  step(`extraction job create without Vertex/R2 config -> ${res.status()}`);
+}
+
 await browser.close();
 console.log("E2E OK");

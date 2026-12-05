@@ -62,7 +62,7 @@ await shot("data-edit-validation", "/data/monster/new", {
 });
 await shot("extract-upload", "/extract/upload");
 await shot("extract-jobs", "/extract/jobs");
-await shot("extract-review", "/extract/jobs/job-0412", { full: true });
+await shot("extract-review", "/extract/jobs/7", { full: true });
 await shot("staging-approve-dialog", "/staging", {
   act: async (p) => {
     await p.getByRole("button", { name: "リオレウス亜種 を承認" }).click();

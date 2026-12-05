@@ -14,6 +14,7 @@ test("each failure maps to a Japanese user message (server's English text is not
     [api(404), /見つかりません/],
     [api(409), /実行できません/],
     [api(422), /入力内容に誤りがあります/],
+    [api(429), /上限に達しました/],
     [api(503), /設定されていません/],
     [api(500), /API でエラーが発生しました/],
     [api(502), /API でエラーが発生しました/],

@@ -92,3 +92,67 @@ test("health reports every item", async () => {
   assert.equal(h.k8s.namespace, "mh-api");
   assert.ok(h.k8s.deployments.length > 0 && h.k8s.pods.length > 0);
 });
+
+test("media list: seeded and uploaded media, filtered by kind", async () => {
+  const all = await api.listMedia();
+  assert.ok(all.total >= 7 && all.items[0].id > all.items[1].id);
+  assert.ok((await api.listMedia({ kind: "video" })).items.every((m) => m.kind === "video"));
+  const up = await api.issueUploadUrl({ kind: "image", filename: "new.png", contentType: "image/png", size: 10 });
+  assert.equal((await api.listMedia()).items[0].id, up.media.id);
+  await assert.rejects(api.listMedia({ kind: "audio" as "image" }), (e) => e instanceof ApiError && e.status === 422);
+});
+
+test("extraction jobs: a created job advances waiting -> extracting -> review, candidates are registered in staging, review results are derived", async () => {
+  const seeded = await api.listJobs({ pageSize: 100 });
+  assert.deepEqual(seeded.items.map((j) => j.status).sort(), ["extracted", "extracted", "extracting", "failed", "registered", "rejected", "uploaded"]);
+  assert.equal((await api.getJob(6)).status, "extracting"); // 初期データのジョブは動かさない
+
+  const media = (await api.issueUploadUrl({ kind: "image", filename: "rathalos.png", contentType: "image/png", size: 10 })).media;
+  const job = await api.createJob({ mediaId: media.id, resource: "monster", note: "火属性" });
+  assert.deepEqual([job.status, job.media?.filename, job.note], ["uploaded", "rathalos.png", "火属性"]);
+  assert.equal((await api.getJob(job.id)).status, "extracting");
+  const done = await api.getJob(job.id);
+  assert.deepEqual([done.status, done.candidates, done.review.pending], ["extracted", 2, 2]);
+  const items = (await api.listStaging({ jobId: String(job.id) })).items;
+  assert.equal(items.length, 2);
+  assert.ok(items.some((i) => i.validationErrors.length > 0) && items.some((i) => i.validationErrors.length === 0));
+
+  // 一括で処理し終えると、ジョブの状態が導出される
+  for (const i of items) await api.rejectStaging(i.id);
+  assert.equal((await api.getJob(job.id)).status, "rejected");
+  assert.equal((await api.listJobs({ status: "rejected" })).items.some((j) => j.id === job.id), true);
+});
+
+test("extraction jobs: a failed job can be retried; retry of a non-failed job is 409; bad input is 422", async () => {
+  const media = (await api.issueUploadUrl({ kind: "image", filename: "a.png", contentType: "image/png", size: 10 })).media;
+  const job = await api.createJob({ mediaId: media.id, resource: "weapon", note: "fail please" });
+  await api.getJob(job.id);
+  const failed = await api.getJob(job.id);
+  assert.equal(failed.status, "failed");
+  assert.ok(failed.failureReason);
+  assert.equal((await api.retryJob(job.id)).status, "uploaded");
+  await api.getJob(job.id);
+  assert.equal((await api.getJob(job.id)).status, "extracted"); // 再試行は成功する
+  await assert.rejects(api.retryJob(job.id), (e) => e instanceof ApiError && e.status === 409);
+  await assert.rejects(api.retryJob(99999), (e) => e instanceof ApiError && e.status === 404);
+  await assert.rejects(api.createJob({ mediaId: 99999, resource: "monster" }), (e) => e instanceof ApiError && e.status === 422 && e.fields[0].field === "mediaId");
+  await assert.rejects(api.createJob({ mediaId: media.id, resource: "nope" }), (e) => e instanceof ApiError && e.status === 422 && e.fields[0].field === "resource");
+  assert.equal((await api.retryJob(5)).status, "uploaded"); // 初期データの失敗ジョブも再試行できる
+});
+
+test("staging corrected: saving re-validates, approve uses the corrected values, null reverts, a decided item is 409", async () => {
+  const bad = (await api.listStaging({ status: "pending" })).items.find((s) => s.validationErrors.length > 0)!;
+  assert.equal(bad.resource, "monster");
+  const fixed = await api.saveCorrected(bad.id, { ...bad.payload, monster_id: "fixed-1", name: "直したモンスター" });
+  assert.deepEqual([fixed.validationErrors, fixed.corrected?.name, fixed.payload.name, fixed.extracted.name], [[], "直したモンスター", "直したモンスター", bad.extracted.name]);
+  const approved = await api.approveStaging(bad.id);
+  assert.equal(approved.status, "registered");
+  assert.equal((await api.listData("monster", { q: "直したモンスター" })).total, 1);
+  await assert.rejects(api.saveCorrected(bad.id, { name: "x" }), (e) => e instanceof ApiError && e.status === 409);
+
+  const other = await api.createStaging({ jobId: "manual-2", resource: "monster", extracted: { monster_id: "x2", name: "元の名前" } });
+  assert.equal((await api.saveCorrected(other.id, { monster_id: "x2", name: "" })).validationErrors[0].field, "name");
+  const reverted = await api.saveCorrected(other.id, null);
+  assert.deepEqual([reverted.corrected, reverted.validationErrors, reverted.payload.name], [null, [], "元の名前"]);
+  await assert.rejects(api.saveCorrected(99999, {}), (e) => e instanceof ApiError && e.status === 404);
+});
