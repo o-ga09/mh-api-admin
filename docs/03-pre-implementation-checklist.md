@@ -14,8 +14,8 @@
 - [ ] **本番の実スキーマ**: 調べたのは MH-API の `db/migrations` のみ。本番 MySQL の実スキーマと突き合わせる
   - [ ] 列名の誤字 `weapon.rarerity` / `weapon.shapness`、`part.decription`、`weakness.aprt_id` を、画面の表示名でどう扱うか（列名そのままか、正しい表示名か）を決めて [02-spec.md](02-spec.md) §3.1 に反映する
   - [ ] migration にない列・テーブルが本番にないか確認する
-- [ ] **k8s の Pod / Deployment の状態の取得方法**: `mh-api` namespace の Pod / Deployment の状態（正常 / 異常のみ）をどう取るかを確認する。候補（決め打ちしない）:
-  - [ ] 読み取り専用の ServiceAccount による Kubernetes API（公開経路も含む）
+- [x] **k8s の Pod / Deployment の状態の取得方法**（決定: k3s 上の ServiceAccount による Kubernetes API。Issue #16）: `mh-api` namespace の Pod / Deployment の状態（正常 / 異常のみ）をどう取るかを確認する。候補（決め打ちしない）:
+  - [x] 読み取り専用の ServiceAccount による Kubernetes API（クラスタ内の Pod から直接。公開経路は不要）
   - [ ] Prometheus の `up` メトリクス（infra には kube-prometheus-stack 向けの ServiceMonitor がある）
   - 確認結果を [02-spec.md](02-spec.md) §5 に反映する
 - [ ] **`gemini-4-hydrogen`**: Vertex AI の Model Garden / 公式ドキュメントで、次を確認する。モデルの仕様は、サードパーティの記事に基づく情報のため（[ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md)）

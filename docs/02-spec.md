@@ -31,7 +31,7 @@
 | S2 | データ一覧 | `/data/[table]` | テーブル別の一覧・検索・ページング（monster, item, weapon, armor, skill ほか） | F1-1 |
 | S3 | データ詳細・編集 | `/data/[table]/[id]` | 詳細表示、編集フォーム、関連データの編集、差分確認、論理削除 | F1-2〜6 |
 | S4 | データ新規作成 | `/data/[table]/new` | 新規入力フォーム | F1-2 |
-| S5 | ヘルス | `/health` | 項目別の状態、応答時間の推移、履歴 | F2 |
+| S5 | ヘルス | `/health` | 項目別の状態・応答時間・取得時刻・失敗理由、Deployment / Pod の状態（履歴は後続フェーズ） | F2 |
 | S6 | 素材（アップロード） | `/extract/upload` | 画像・動画のアップロード、抽出の開始 | F3-1, F3-2 |
 | S7 | 抽出ジョブ一覧 | `/extract/jobs` | ジョブの状態・失敗理由・再実行 | F3-5 |
 | S8 | 抽出結果レビュー | `/extract/jobs/[id]` | 元素材と抽出結果を並べて表示。修正・承認・却下 | F3-3, F3-4 |
@@ -132,7 +132,7 @@
 | API | `api.mh-api.com` の死活・応答時間（`GET /v1/health`） | HTTP。ステータスと応答時間 | 状態、応答時間 |
 | DB | 本番 DB（MySQL）への接続可否 | `SELECT 1`（読み取り用接続） | 状態 |
 | ストレージ | R2 への到達可否 | バケットへの HEAD / List | 状態 |
-| 実行基盤 | `mh-api` namespace の Pod / Deployment の状態 | 取得方法は実装前に確認（候補: 読み取り専用 ServiceAccount による Kubernetes API、Prometheus の `up` メトリクスなど。決め打ちしない） | 正常 / 異常のみ |
+| 実行基盤 | `mh-api` namespace の Pod / Deployment の状態 | k3s 上の Pod の ServiceAccount で Kubernetes API を読み取り専用で GET（`deployments` と `pods`。RBAC は infra リポジトリで定義）。クラスタ外（ローカル開発）は「未接続」 | 正常 / 異常のみ |
 
 **後続フェーズ**（初期フェーズでは作らない）
 
@@ -143,9 +143,10 @@
 | AI | Vertex AI の状態 | 軽量なリクエストの成否、または Google Cloud のステータス |
 
 - 判定: 最小限では 正常 / 異常 の2段階。「遅い（しきい値超え）」の3段階目としきい値は後続フェーズ
-- 取得: Vercel Cron（5 分間隔）で状態を取得し、結果を保存して画面に出す。通知は行わない（画面表示のみ）
-- 履歴: 取得結果は管理画面専用スキーマに保存する（本番の MH-API スキーマには混ぜない）。保持期間は実装時に決める
-- Pod / Deployment の状態の取得方法（読み取り権限の持たせ方、公開経路）は、[実装前チェックリスト](03-pre-implementation-checklist.md) で確認する
+- 取得: 定期実行は作らない。画面を開くたびに管理 API（`GET /api/admin/health`）がオンデマンドで取得し、結果は 30 秒（`HEALTH_CACHE_TTL`）だけ使い回す。通知は行わない（画面表示のみ）
+- 取得できない項目: R2 の接続情報が無ければ「未設定」、クラスタ外で Kubernetes API に届かなければ「未接続」と示す。モックの値や前回の値で状態を偽らない
+- 履歴: 今回は保存しない（応答時間の推移・取得履歴は後続フェーズ。必要になれば別 Issue。保存先は管理画面専用スキーマ）
+- Pod / Deployment の状態: Ready な Pod が希望数に満たない Deployment を「異常」とする。全体の状態は Deployment で決め、Pod は一覧表示（Job の完了済み Pod は正常）
 
 ## 6. 認証・認可
 
@@ -162,4 +163,5 @@
 | 認証 | Google OAuth クライアント ID / シークレット、セッション秘密鍵、許可リスト |
 | DB | MySQL の読み取り用 / 書き込み用の接続情報、Cloudflare Access のサービストークン（Client ID / Secret） |
 | R2 | アカウント ID、アクセスキー、シークレット、バケット名 |
+| ヘルス | `HEALTH_API_URL`（既定 `https://api.mh-api.com/v1/health`）、`HEALTH_K8S_NAMESPACE`（既定 `mh-api`）、`HEALTH_CACHE_TTL`（既定 30s）、`HEALTH_TIMEOUT`（既定 5s）。Kubernetes API は Pod の ServiceAccount から自動で読む |
 | Google Cloud（Vertex AI） | プロジェクト ID、リージョン、認証情報（Vercel から Vertex AI を呼ぶ認証方式は実装時に決める） |
