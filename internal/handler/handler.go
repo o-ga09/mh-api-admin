@@ -1,6 +1,6 @@
 // Package handler は net/http と Echo v5 をつなぐ薄いアダプタ。
 //
-// URL のルーティングは Echo v5 のルーター（Adapter.Router）が行う。Next.js 側の route.go は 1 つのキャッチオールだけ。
+// URL のルーティングは Next.js のファイルルーティングが行う（Echo のルーターは使わない）。route.go がエンドポイントごとにあり、それぞれが Adapter.Handle で包む。
 // Echo は次の用途で使う: リクエストの束縛（c.Bind）、検証（c.Validate）、統一エラー応答（HTTPErrorHandler）、
 // ミドルウェア（echo.MiddlewareFunc）。サービス層は context.Context と純粋な型だけで呼ぶ。
 package handler
@@ -35,7 +35,7 @@ func New(log *slog.Logger, mws ...echo.MiddlewareFunc) *Adapter {
 // Handle は echo のハンドラを http.HandlerFunc にする。
 //
 // params は動的セグメントの名前（例: "type", "id"）。ルーターを通さないので、Echo はパスパラメータを知らない。
-// r.PathValue(name)（Handle は、ルーターを通さずに単体のハンドラを公開するときの手段。通常は Router を使う）から取り出して echo.Context に渡し、
+// r.PathValue(name)（Next.js の route.go と標準の ServeMux が設定する）から取り出して echo.Context に渡し、
 // c.Param や c.Bind の `param:"..."` タグで読めるようにする。
 // ミドルウェアは Echo のルーターを通らないため、e.Use ではなくここで手動で合成する。
 func (a *Adapter) Handle(fn echo.HandlerFunc, params ...string) http.HandlerFunc {
@@ -57,34 +57,6 @@ func (a *Adapter) Handle(fn echo.HandlerFunc, params ...string) http.HandlerFunc
 			a.echo.HTTPErrorHandler(c, err)
 		}
 	}
-}
-
-// Route は Router に登録する 1 つのエンドポイント。Path は Echo のパターン（動的セグメントは `:name`）。
-type Route struct {
-	Method  string
-	Path    string
-	Handler echo.HandlerFunc
-}
-
-// Router は Echo v5 のルーターで routes を振り分ける http.Handler を返す。
-// Next.js の route.go を 1 つのキャッチオールにまとめるときに使う（Vercel の Function 数を減らすため）。
-// 共通のミドルウェアは e.Use で全ルートに適用する。一致するルートがなければ Echo が 404/405 を返し、統一の JSON エラーに整形する。
-func (a *Adapter) Router(routes []Route) http.Handler {
-	e := echo.New()
-	e.Logger = a.log
-	e.Validator = Validator{}
-	e.HTTPErrorHandler = ErrorHandler(a.log)
-	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c *echo.Context) error {
-			c.Response().Header().Set("Cache-Control", "no-store")
-			return next(c)
-		}
-	})
-	e.Use(a.mws...)
-	for _, r := range routes {
-		e.Add(r.Method, r.Path, r.Handler)
-	}
-	return e
 }
 
 // Fail は常に err を返すハンドラ（初期化に失敗したときなど）。ミドルウェアは適用しない。

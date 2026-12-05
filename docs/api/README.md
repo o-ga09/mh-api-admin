@@ -14,13 +14,14 @@ npx @redocly/cli@2.87.0 build-docs docs/api/openapi.yaml --config docs/api/redoc
 
 GitHub Pages の有効化は、リポジトリの Settings → Pages → Source を「GitHub Actions」にする（初回のみ）。
 
-Go は Next.js 16.5 の実験機能 **Go Route Handlers（`route.go`）** として、`app/api/admin/[...path]/route.go` の 1 つのキャッチオールに置いている（Vercel は route.go ごとに Function を数え、Hobby プランの上限 12 を超えるため）。振り分けは Echo v5 のルーター。URL は `/api/admin/...`。
+Go は Next.js 16.5 の実験機能 **Go Route Handlers（`route.go`）** として、`app/api/admin/**/route.go` に **エンドポイントごと**（1 パス = 1 ディレクトリ）に置いている。URL は `/api/admin/...`。ルーティングは Next.js のファイルルーティングで、catch-all（`[...path]`）は使わない（本番を k3s に移し、Vercel の Function 数の上限がなくなったため）。
 
 ## 構成
 
 ```
 go.mod              リポジトリルートの 1 つの Go モジュール（route.go から internal/ を import できる位置）。go 1.26（Echo v5 の要件）
-app/api/admin/[...path]/route.go   Next.js の入口（package route）。全メソッドを Server.Handler()（Echo v5 のルーター）に渡すだけ
+app/api/admin/**/route.go   Next.js の入口（package route。エンドポイントごと。動的セグメントは [type] / [id]）。Server.Handle で共通ミドルウェアを適用するだけ
+app/api/proxy/**/route.ts   ブラウザ向けの中継（admin と同じ構成。lib/api/proxy-route.ts が署名付きで /api/admin/** へ中継）
 internal/app        依存の組み立て。Admin() が route.go 用の共有 Server を遅延初期化（環境変数から）
 internal/httpapi    ハンドラの実体（Echo の c.Bind / c.Validate で入力を束縛・検証し、サービスを呼んで JSON を返す）。Routes() が全エンドポイントの表
 internal/handler    net/http と Echo v5 のアダプタ（Handle、Validator、HTTPErrorHandler）
@@ -38,15 +39,15 @@ internal/testdb     テスト・ローカル用の MySQL（MH-API のテーブ�
 
 ### ルーティングと Echo v5
 
-- URL のルーティングは Echo v5 のルーター（`Server.Handler`。エンドポイントの表は `Server.Routes()`、動的セグメントは `:type` / `:id`）。Next.js の `route.go` は `[...path]` の 1 つだけ。
+- URL のルーティングは Next.js のファイルルーティング（`route.go` の置き場所。動的セグメントは `[type]` / `[id]`）。Echo のルーターは使わない。エンドポイントの表は `Server.Routes()`（`Server.Handler` はこの表を標準の `ServeMux` に載せた、`route.go` を介さずに全エンドポイントを通すテスト用）。
 - Echo v5 は HTTP の境界だけ: `c.Bind`（パスパラメータ・クエリ・JSON 本文）、`c.Validate`（go-playground/validator）、`HTTPErrorHandler`（統一エラー JSON）、`echo.MiddlewareFunc`。
 - `handler.Adapter.Handle(fn, params...)` が、`e.NewContext(r, w)` で `*echo.Context` を作り、`r.PathValue(name)` から `c.SetPathValues` へパスパラメータを渡し、ミドルウェアを手動で合成して（ルーターを通らないので `e.Use` は効かない）呼ぶ。
 - Echo v5 の癖: 埋め込む構造体は公開（大文字始まり）の型にする（小文字始まりだと束縛が値を設定できない）。`c.Bind` は `Content-Type: application/json` のない本文を 415 にする。
 
 ### route.go
 
-- ハンドラの実体は `internal/httpapi.Server` の 1 か所だけ。入口は `route.go` だけで、`Server.Handler` が Echo のルーターと共通ミドルウェアを適用する（単体の Go サーバーは持たない。Vercel で動かない場合は Next.js アプリごと自宅クラスタに置く。[ADR-0006](../adr/0006-db-access-via-go-gorm-functions.md)）。
-- `route.go` の配置・メソッド・動的セグメント名は `Server.Routes()` の表と一致しなければならない。`internal/httpapi/routes_test.go` が検査する（`route.go` は Next.js のラッパー越しにしか動かせず、`go vet ./app/...` は括弧を含むディレクトリ名のため使えない）。
+- ハンドラの実体は `internal/httpapi.Server` の 1 か所だけ。入口は `route.go`（エンドポイントごと）で、それぞれが `Server.Handle(handler, "type", "id")` で共通ミドルウェアを適用する（単体の Go サーバーは持たない。Next.js アプリごと自宅クラスタ（k3s）に置く。[ADR-0006](../adr/0006-db-access-via-go-gorm-functions.md)）。
+- `route.go` の配置・メソッド・動的セグメント名は `Server.Routes()` の表と一致しなければならない。`internal/httpapi/routes_test.go` が検査する。OpenAPI のパス・メソッドとの対応は `lib/api/routes.test.ts`（`npm test`）が `route.go` / 中継の `route.ts` の両方について検査する（`route.go` は Next.js のラッパー越しにしか動かせず、`go vet ./app/...` は括弧を含むディレクトリ名のため使えない）。
 - `next build` は全 `route.go` を 1 つの Go 実行ファイルにまとめる。`internal/app.Admin()` は、そのプロセスで 1 回だけ初期化される。設定が不正なら全リクエストが 500（詳細はログのみ）。
 - Go のコードは `internal/` に置く。`internal/` の可視性ルールにより、モジュールルート（リポジトリルート）配下の `app/**/route.go` から import できる。
 - `go mod tidy` は `app/**` の `[type]` ディレクトリで失敗する。実行するときは `app/api` を一時的に退避する。

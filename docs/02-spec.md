@@ -9,7 +9,7 @@
       │ HTTPS（Google ログイン）
       ▼
 [Next.js 16.5 on Vercel（非公開）= UI]
-      │  Go Route Handlers（`app/api/admin/**/route.go`。[ADR-0006](adr/0006-db-access-via-go-gorm-functions.md)。実験機能。Vercel 上での動作は実装前に確認）
+      │  Go Route Handlers（`app/api/admin/**/route.go`。エンドポイントごとのファイル。[ADR-0006](adr/0006-db-access-via-go-gorm-functions.md)。実験機能。Vercel 上での動作は実装前に確認）
       ├──► Cloudflare Tunnel + Access（サービストークン）──► クラスタ内 MySQL（MH-API の本番 DB）… データ管理・抽出結果の登録
       │        ※ Vercel の関数から MySQL（TCP）へ直接つなげるかは未確認（実装前チェックリスト）
       ├──► Cloudflare R2                      … 元画像・動画、画像素材
