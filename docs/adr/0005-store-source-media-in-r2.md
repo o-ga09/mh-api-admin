@@ -63,3 +63,4 @@ Chosen option: "Cloudflare R2", because S3 互換 API で扱え、外向き転�
 ## More Information
 
 - [02-spec.md](../02-spec.md) §4 抽出フロー
+- 2026-12-05: Vercel から扱いやすいこと（Decision Drivers）と Vercel Blob との比較は、[ADR-0008](0008-run-on-k3s-instead-of-vercel.md) で Vercel をやめた後も、R2 を選ぶ判断には影響しない。R2 の接続は `R2_ACCOUNT_ID` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `R2_BUCKET` で、本番では SealedSecret から注入する。ブラウザから署名付き URL へ PUT するための CORS 設定は要確認（[03-pre-implementation-checklist.md](../03-pre-implementation-checklist.md)）

@@ -69,3 +69,4 @@ Chosen option: "Google ログイン＋許可リスト", because パスワード�
 ## More Information
 
 - [ADR-0001](0001-nextjs-16-5-on-vercel-private.md)
+- 2026-12-05: 実装は Auth.js（`auth.ts`）。ホスティングは Vercel から自宅 k3s クラスタに変わった（[ADR-0008](0008-run-on-k3s-instead-of-vercel.md)）。本文の「Vercel の保護機能などは併用しない」は、保護機能そのものがなくなったため該当しない。認証は Google ログイン + 許可リストのみという判断は同じ。リバースプロキシの背後のため `AUTH_TRUST_HOST=true`、`AUTH_URL=https://admin.mh-api.com` を設定している

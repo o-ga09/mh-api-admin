@@ -5,7 +5,7 @@ description: >
   問題がなければLGTMバッジを付与してGitHubでApproveする。
   「レビューして」「このPRをレビューして」「コードレビューをお願い」「変更を確認して」
   「PRをチェックして」「差分を見て」と言われたときに必ずこのスキルを使用すること。
-  Goバックエンド・Next.jsフロントエンド・Flutterモバイルのレビューに対応。プロジェクトの .claude/rules/ を基準にする。
+  Go 管理 API・Next.js 管理画面のレビューに対応。プロジェクトの .claude/rules/ を基準にする。
   GitHubのPR番号が与えられた場合はそのPRを、なければ現在のブランチの差分をレビューする。
 ---
 
@@ -64,26 +64,23 @@ git log main...HEAD --oneline      # コミット履歴
 - [ ] **仕様準拠**: PRの説明・Issueの要件を満たしているか
 - [ ] **破壊的変更**: API仕様の変更・DBスキーマ変更が適切にドキュメント化されているか
 
-### Golangバックエンド固有
+### Go 管理 API 固有
 
-- [ ] **エラー処理**（`.claude/rules/error-handling.md`）: `err != nil` の確認漏れ・`pkg/errors` の `Wrap` / `Make*Error` を使っているか（`fmt.Errorf` / `errors.New` の直接使用は指摘）
-- [ ] **nil安全性**: nilポインタデリファレンスのリスク
-- [ ] **goroutineリーク**: `context` のキャンセル伝播・`sync.WaitGroup` の適切な使用
-- [ ] **リソース解放**: `defer f.Close()` などのリソース解放漏れ
+- [ ] **エラー処理**（`.claude/rules/error-handling.md`）: `err != nil` の確認漏れ・`service/errors.go` の sentinel で返しているか・エラーが握りつぶされていないか。HTTP 変換は `handler.ErrorHandler` に集約されているか
+- [ ] **nil安全性**・**リソース解放**（`defer Close()`）・**goroutineリーク**
 - [ ] **コンテキスト伝播**（`context-propagation.md`）: ctx が第一引数か・`context.Background()` / `TODO()` を途中で作っていないか
-- [ ] **ロギング**: 適切なログレベルと情報が記録されているか
-- [ ] **データベース / トランザクション**（`transaction.md`）: N+1・複数テーブル書き込みが `RunInTx` で囲まれ `txCtx` を使っているか・バリデーションがトランザクション外か
-- [ ] **アーキテクチャ**（`architecture.md` / `package-structure.md`）: 依存方向（domain が外側を import しない）・メソッド内の nil ガード禁止・インターフェースは domain 層
-- [ ] **テスト**（`testing.md`）: `moq` 生成モックのみ・`t.Context()`・`time.Sleep` 禁止
-- [ ] **API スキーマ**: `docs/api/document.yaml` 変更時にフロントの `pnpm tanstack-generate` / モバイルの `make generate` が反映されているか
-- [ ] **命名規則**: Go の命名規則（exported/unexported の使い分け）
-- [ ] **`go vet` / `staticcheck`**: 静的解析で検出できる問題
+- [ ] **DB / トランザクション**（`architecture.md`）: N+1・複数テーブル書き込みが GORM の `Transaction` 内で `tx` を使っているか・バリデーションがトランザクション外か
+- [ ] **アーキテクチャ**（`architecture.md` / `package-structure.md`）: 依存方向・メソッド内の nil ガード禁止・グローバル変数と `init()` の禁止
+- [ ] **認証・監査**: `/api/admin/**` が署名検証ミドルウェアを通るか・書き込みが監査ログに残るか・本番 DB への書き込みはステージング承認経由か（ADR-0003 / 0004）
+- [ ] **テスト**（`testing.md`）: `t.Context()`・`time.Sleep` 禁止・DB は実 MySQL
+- [ ] **API スキーマ**: `docs/api/openapi.yaml` の変更が、Go のハンドラ・`lib/api/schemas.ts`・`mocks/` と食い違っていないか
+- [ ] **静的解析**: `make lint` / `go vet`
 
-### Next.jsフロントエンド固有（`.claude/rules/frontend.md`）
+### Next.js フロントエンド固有（`.claude/rules/frontend.md` / `screen-implementation.md`）
 
-- [ ] `page.tsx` は Server Component・`use client` は最小スコープ
-- [ ] データ取得は orval 生成フック（`axios` 直接 import 禁止）・`src/lib/api/api.ts` の手動編集なし
-- [ ] shadcn/ui（`components/ui/`）を直接改変していない・任意値の Tailwind クラス（`bg-[#...]`）を使っていない
+- [ ] `page.tsx` / `loading.tsx` / `error.tsx` に `className` / `style` を書いていない・Tailwind を持ち込んでいない・色や余白をトークン（CSS 変数）経由にしている
+- [ ] データ取得は `lib/queries/*` のフック経由・ブラウザから Go の API を直接呼んでいない・署名シークレットをブラウザに出していない
+- [ ] 読み込み中・エラー・空状態が実装されている
 
 #### 共通のReact観点
 
@@ -196,12 +193,6 @@ gh pr review <番号> --approve --body "LGTM ✅
 ```
 
 ---
-
-### Flutterモバイル固有（`.claude/rules/mobile.md`）
-
-- [ ] Provider は UseCase をコンストラクタで受け取る（リポジトリ直持ち禁止）・Provider が `BuildContext` を保持しない
-- [ ] `lib/core/api/generated/` を手動編集していない
-- [ ] iOS は Cupertino 準拠・タッチターゲット 44pt 以上（`DESIGN.md` §13）
 
 ---
 

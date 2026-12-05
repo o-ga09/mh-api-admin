@@ -1,5 +1,5 @@
 ---
-status: "accepted"
+status: "accepted (Vercel 前提の部分は ADR-0008 が置き換え)"
 date: 2026-12-03
 decision-makers: o-ga09
 ---
@@ -73,3 +73,4 @@ Chosen option: "Go + GORM の関数で DB アクセスを行い、Next.js は UI
 - [ADR-0003](0003-direct-production-mysql-access.md)
 - 2026-12-03 追記: 本番 DB は TiDB ではなくクラスタ内 MySQL と訂正された（[ADR-0003](0003-direct-production-mysql-access.md)）。GORM は MySQL ドライバを使う。Vercel の関数から MySQL（TCP）へ Cloudflare Tunnel 経由でつなげるかは、[実装前チェックリスト](../03-pre-implementation-checklist.md) で確認し、結果次第でこの ADR も見直す
 - 2026-12-03 追記（route.go）: 当初の「Vercel の API Route 相当の Go 関数」を、Next.js 16.5 の Go Route Handlers（`route.go`）に置き換えた。理由と制約は上の Decision Outcome を参照
+- 2026-12-05: Vercel 上での `route.go` の対応・実行時間・サーバーレスでの DB 接続管理の確認項目は、Vercel をやめて Next.js アプリごと自宅 k3s クラスタで動かすことにしたため（[ADR-0008](0008-run-on-k3s-instead-of-vercel.md)）、不要になった。Go の入口が `route.go` のみ、ハンドラの実体は `internal/httpapi`、署名と許可リストの検査は Go 側でも行う、という構成は維持する。キャッチオール 1 本にまとめた理由（Vercel の Function 数の上限）はなくなった。動的ルートに戻すかは Issue #29（未決）。Dockerfile は Go 1.26 の builder で `next build` し、standalone で実行する（実行時に Go は不要）
