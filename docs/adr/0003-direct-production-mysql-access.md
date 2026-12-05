@@ -1,5 +1,5 @@
 ---
-status: "accepted"
+status: "accepted (到達経路の部分は ADR-0008 が置き換え)"
 date: 2026-12-03
 decision-makers: o-ga09
 ---
@@ -41,8 +41,8 @@ Chosen option: "本番 MySQL に Cloudflare Tunnel + Access サービストー�
 - 到達経路: すでに使っている Cloudflare Tunnel に管理用の経路を足し、Cloudflare Access のサービストークンで保護する（オーナー確定）
 - Read 用: SELECT のみの MySQL ユーザー。通常はこちらだけで動き、一覧・詳細・ヘルスの疎通確認で使う
 - Write 用: 必要なテーブルへの INSERT / UPDATE（物理削除を行う場合のみ DELETE）の権限を持つ別の MySQL ユーザー。書き込み時（差分の確認後の確定操作）にだけ使う
-- 権限の分離は MySQL の `GRANT` で行う。管理画面専用のステージング用スキーマ（[ADR-0004](0004-vertex-ai-extraction-with-staging.md)）・監査テーブルへの書き込みも、Write 用ユーザーに権限を与えて行う
-- DDL 権限は持たせない（Read / Write のユーザーには）。MH-API 本体のスキーマ変更は MH-API 側のマイグレーション。管理画面専用のテーブルも MH-API 側のマイグレーションで作る（[ADR-0007](0007-migration-policy.md)）
+- 権限の分離は MySQL の `GRANT` で行う。管理画面専用テーブル（ステージング・監査など。[ADR-0004](0004-vertex-ai-extraction-with-staging.md)）は MH-API 本体と同じ DB に置くため（[ADR-0010](0010-admin-tables-in-mh-api-database.md)）、同一 DB 内のテーブル単位の GRANT とする: Read 用は SELECT のみ、Write 用は MH-API 本体のテーブルと管理画面専用テーブルへの DML（SELECT / INSERT / UPDATE）
+- DDL 権限は持たせない（Read / Write のユーザーには）。MH-API 本体のスキーマ変更は MH-API 側のマイグレーション。管理画面専用のテーブルも MH-API 側のマイグレーションで作る（[ADR-0009](0009-migrations-managed-in-mh-api-repo.md)）
 - 書き込みはトランザクションにまとめ、論理削除（`deleted_at`）を基本とする
 - DB クライアントは Go + GORM（[ADR-0006](0006-db-access-via-go-gorm-functions.md)）。MySQL ドライバを使う
 - 入力のバリデーションは管理画面側（Go の関数）に持ち、MH-API 本体は変更しない。本体と食い違う場合は、管理画面側を本体に合わせる。スキーマの正は MH-API 側のまま
@@ -87,3 +87,5 @@ Chosen option: "本番 MySQL に Cloudflare Tunnel + Access サービストー�
 
 - [01-requirements.md](../01-requirements.md) 非機能要件
 - infra: https://github.com/o-ga09/infra（`manifests/mysql`, `manifests/mh-api`, `manifests/cloudflared`）
+- 2026-12-05: 到達経路（Cloudflare Tunnel + Access のサービストークン）と、Vercel の環境変数に資格情報を置く前提は、[ADR-0008](0008-run-on-k3s-instead-of-vercel.md) で置き換えた。アプリが自宅 k3s クラスタ内で動くため、MySQL（`mysql.mysql.svc.cluster.local:3306`）へ直接つなぐ。Read / Write の接続分離、DDL 権限を持たせない、論理削除、バリデーションを管理画面側に持つ判断は有効。本文の「管理画面専用のテーブルも MH-API 側のマイグレーションで作る」は [ADR-0009](0009-migrations-managed-in-mh-api-repo.md)
+- 2026-12-05: 管理画面専用テーブルを MH-API 本体と同じ DB に置く決定（[ADR-0010](0010-admin-tables-in-mh-api-database.md)）に合わせ、上の GRANT の対象を同一 DB 内のテーブル単位に書き直した

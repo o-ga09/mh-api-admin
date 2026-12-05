@@ -1,5 +1,5 @@
 ---
-status: "accepted"
+status: "superseded by ADR-0008"
 date: 2026-12-03
 decision-makers: o-ga09
 ---
@@ -65,3 +65,4 @@ Chosen option: "Next.js 16.5 を Vercel にデプロイし、アプリ内の認�
 ## More Information
 
 - [01-requirements.md](../01-requirements.md) 非機能要件「非公開運用」
+- 2026-12-05: Vercel へのデプロイは [ADR-0008](0008-run-on-k3s-instead-of-vercel.md) で自宅 k3s クラスタ上のコンテナ運用に置き換えた（この ADR は `superseded by ADR-0008`）。アプリ内の認証だけで非公開にする方針、`noindex`、認証を外した環境を作らない方針は ADR-0008 でも引き継ぐ。本文の Vercel を前提とした記述（Deployment Protection、サーバーレスの制限、プレビュー環境など）は当時の判断として残す

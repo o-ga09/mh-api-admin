@@ -1,5 +1,5 @@
 ---
-status: "accepted"
+status: "superseded by ADR-0009"
 date: 2026-12-04
 decision-makers: o-ga09
 ---
@@ -43,3 +43,5 @@ Chosen option: "MH-API 本体のコピーを消し、テストでは `AutoMigrat
 * Bad, because テストの DB は本番と完全には一致しない（FK・一部のインデックス・NULL 可否）。MH-API 側のスキーマ変更への追従は、モデル（`internal/model`）の更新で行う
 * Bad, because GRANT は自動化されず、権限の変更は管理者の手作業になる
 * Bad, because アプリ側のイメージのビルド・push と、infra へのマニフェストの追加が前提になる（infra への追加はオーナーのレビュー・マージで本番に反映される）
+- 2026-12-05: この ADR は [ADR-0009](0009-migrations-managed-in-mh-api-repo.md) に置き換えられた（`superseded by ADR-0009`）。管理画面専用スキーマの sql-migrate・ArgoCD PreSync の Job は実装後に削除された（PR #23）。本文の「2026-12-04 変更」の行が、置き換えの経緯
+- 2026-12-05: 管理画面専用スキーマを別にする前提も [ADR-0010](0010-admin-tables-in-mh-api-database.md) で取り消された（本番は MH-API 本体と同じ DB）
