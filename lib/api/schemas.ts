@@ -101,6 +101,34 @@ export const MediaSchema = z.object({
   createdAt: z.string(),
 });
 
+export const MediaPageSchema = pageOf(MediaSchema);
+
+export const JobStatusSchema = z.enum(["uploaded", "extracting", "extracted", "failed", "registered", "rejected"]);
+
+const nullable = <T extends z.ZodType>(t: T) => t.nullish().transform((v) => v ?? null);
+
+export const ExtractionJobSchema = z.object({
+  id: z.number().int(),
+  mediaId: z.number().int(),
+  media: nullable(MediaSchema),
+  resource: z.string(),
+  note: nullable(z.string()),
+  status: JobStatusSchema,
+  model: z.string(),
+  attempts: z.number().int(),
+  failureReason: nullable(z.string()),
+  candidates: z.number().int(),
+  review: z.object({ pending: z.number().int(), registered: z.number().int(), rejected: z.number().int() }),
+  inputTokens: nullable(z.number()),
+  outputTokens: nullable(z.number()),
+  createdBy: z.string(),
+  createdAt: z.string(),
+  startedAt: time,
+  finishedAt: time,
+});
+
+export const ExtractionJobPageSchema = pageOf(ExtractionJobSchema);
+
 export const UploadUrlSchema = z.object({
   media: MediaSchema,
   url: z.string(),
@@ -118,5 +146,8 @@ export type StagingPageDto = z.infer<typeof StagingPageSchema>;
 export type AuditEntryDto = z.infer<typeof AuditEntrySchema>;
 export type HealthDto = z.infer<typeof HealthSchema>;
 export type MediaDto = z.infer<typeof MediaSchema>;
+export type MediaPageDto = z.infer<typeof MediaPageSchema>;
+export type ExtractionJobDto = z.infer<typeof ExtractionJobSchema>;
+export type ExtractionJobPageDto = z.infer<typeof ExtractionJobPageSchema>;
 export type UploadUrlDto = z.infer<typeof UploadUrlSchema>;
 export type ViewUrlDto = z.infer<typeof ViewUrlSchema>;

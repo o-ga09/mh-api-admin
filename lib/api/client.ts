@@ -3,7 +3,10 @@ import { ApiError, ApiNetworkError, ApiResponseError } from "./errors.ts";
 import {
   ApiErrorBody,
   AuditPageSchema,
+  ExtractionJobPageSchema,
+  ExtractionJobSchema,
   HealthSchema,
+  MediaPageSchema,
   RecordPageSchema,
   RecordSchema,
   StagingItemSchema,
@@ -50,6 +53,27 @@ export interface CreateStagingInput {
   targetId?: number;
   mediaId?: number | null;
   extracted: Record<string, unknown>;
+}
+
+export interface ListJobsParams {
+  /** 画面向けの状態。extracted / registered / rejected は候補の状態から導いた値 */
+  status?: "uploaded" | "extracting" | "extracted" | "failed" | "registered" | "rejected";
+  resource?: string;
+  mediaId?: number;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface ListMediaParams {
+  kind?: "image" | "video";
+  page?: number;
+  pageSize?: number;
+}
+
+export interface CreateJobInput {
+  mediaId: number;
+  resource: string;
+  note?: string;
 }
 
 export interface UploadUrlInput {
@@ -137,6 +161,10 @@ export class AdminApiClient {
   createStaging(input: CreateStagingInput) {
     return this.request("POST /staging", StagingItemSchema, "/staging", jsonInit("POST", input));
   }
+  /** 修正後データを保存する。null で修正を取り消す（検証は API が修正後の値で行い直す） */
+  saveCorrected(id: number, corrected: Record<string, unknown> | null) {
+    return this.request(`PUT /staging/${id}/corrected`, StagingItemSchema, `/staging/${seg(id)}/corrected`, jsonInit("PUT", { corrected }));
+  }
   approveStaging(id: number) {
     return this.request(`POST /staging/${id}/approve`, StagingItemSchema, `/staging/${seg(id)}/approve`, { method: "POST" });
   }
@@ -149,7 +177,24 @@ export class AdminApiClient {
     return this.request("GET /audit", AuditPageSchema, `/audit${query({ ...p })}`);
   }
 
+  // ---- 抽出ジョブ（Vertex AI） ----
+  listJobs(p: ListJobsParams = {}) {
+    return this.request("GET /extraction/jobs", ExtractionJobPageSchema, `/extraction/jobs${query({ ...p })}`);
+  }
+  getJob(id: number) {
+    return this.request(`GET /extraction/jobs/${id}`, ExtractionJobSchema, `/extraction/jobs/${seg(id)}`);
+  }
+  createJob(input: CreateJobInput) {
+    return this.request("POST /extraction/jobs", ExtractionJobSchema, "/extraction/jobs", jsonInit("POST", input));
+  }
+  retryJob(id: number) {
+    return this.request(`POST /extraction/jobs/${id}/retry`, ExtractionJobSchema, `/extraction/jobs/${seg(id)}/retry`, { method: "POST" });
+  }
+
   // ---- 素材（R2 の署名付き URL） ----
+  listMedia(p: ListMediaParams = {}) {
+    return this.request("GET /media", MediaPageSchema, `/media${query({ ...p })}`);
+  }
   issueUploadUrl(input: UploadUrlInput) {
     return this.request("POST /media/upload-url", UploadUrlSchema, "/media/upload-url", jsonInit("POST", input));
   }

@@ -33,3 +33,33 @@ export function toPayload(fields: readonly FieldDef[], values: Record<string, st
   }
   return out;
 }
+
+// ---- 抽出候補の修正（承認前のレビュー） ----
+
+/** 候補の値（payload。JSON の値）を、入力欄に出す文字列にする。null・未設定は空 */
+export const payloadText = (v: unknown): string => (v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
+
+/** 入力欄の文字列を、API に送る値にする。空は null、整数の項目は整数（整数にできなければ文字列のまま送り、API の 422 に任せる） */
+export function toFieldValue(field: Pick<FieldDef, "type">, text: string): FieldValue {
+  if (text.trim() === "") return null;
+  if (field.type !== "number") return text;
+  const n = Number(text);
+  return Number.isInteger(n) ? n : text;
+}
+
+/**
+ * 修正後データ（corrected）を作る。反映される値（payload）をもとに、編集した項目だけを入れ替える。
+ * payload にあって定義にない項目（モデルが余分に出したもの）はそのまま残す（API の検証が「未知の項目」として知らせる）。
+ */
+export function buildCorrected(fields: readonly FieldDef[], payload: Record<string, unknown>, edits: Record<string, string>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...payload };
+  for (const f of fields) {
+    if (f.key in edits) out[f.key] = toFieldValue(f, edits[f.key]);
+  }
+  return out;
+}
+
+/** 編集のうち、反映される値（payload）から変わっている項目 */
+export function changedKeys(fields: readonly FieldDef[], payload: Record<string, unknown>, edits: Record<string, string>): string[] {
+  return fields.filter((f) => f.key in edits && payloadText(payload[f.key]) !== edits[f.key]).map((f) => f.key);
+}

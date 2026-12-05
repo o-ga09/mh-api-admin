@@ -1,7 +1,7 @@
 import { http, HttpResponse, type HttpHandler } from "msw";
 import { getTableDef, isTableKey, TABLES } from "../lib/domain/schema.ts";
-import type { AuditEntry, DataRecord, FieldDef, FieldMessage, FieldValue, StagingItem, TableKey } from "../lib/domain/types.ts";
-import { AUDIT, STAGING, getTableRows } from "./db.ts";
+import type { AuditEntry, DataRecord, ExtractionJob, FieldDef, FieldMessage, FieldValue, MediaInfo, StagingItem, TableKey } from "../lib/domain/types.ts";
+import { AUDIT, JOBS, MEDIA, STAGING, getTableRows } from "./db.ts";
 
 // 管理 API（docs/api/openapi.yaml）の MSW ハンドラ。画面の API クライアントが呼ぶ `{BASE}/**`（既定 /api/proxy/**）を、メモリ上のデータで返す。
 // 作成・更新・削除・承認・却下はこのメモリに反映される（ページを読み込み直すと初期データに戻る）。API の検証は簡略版（必須・文字数・整数・業務 ID の重複）。
@@ -16,7 +16,10 @@ export interface MockStore {
   rows: Record<TableKey, DataRecord[]>;
   staging: StagingItem[];
   audit: AuditEntry[];
-  media: Map<number, { id: number; kind: "image" | "video"; key: string; filename: string; contentType: string; size: number; createdAt: string }>;
+  media: Map<number, MediaInfo>;
+  jobs: ExtractionJob[];
+  /** 画面から作ったジョブの進み具合（読み取った回数）。初期データのジョブは進めない */
+  simulated: Map<number, { reads: number; fail: boolean }>;
   nextId: number;
 }
 
@@ -25,7 +28,9 @@ export function createMockStore(): MockStore {
     rows: Object.fromEntries(TABLES.map((t) => [t.key, structuredClone(getTableRows(t.key))])) as Record<TableKey, DataRecord[]>,
     staging: structuredClone(STAGING),
     audit: structuredClone(AUDIT),
-    media: new Map(),
+    media: new Map(MEDIA.map((m) => [m.id, structuredClone(m)])),
+    jobs: structuredClone(JOBS),
+    simulated: new Map(),
     nextId: 1000,
   };
 }
@@ -66,6 +71,19 @@ function validateValues(fields: readonly FieldDef[], values: Record<string, Fiel
   return errors;
 }
 
+/** 抽出の代わりに返す候補（必須項目を埋めたもの）。blank を指定すると名前を空にして、検証エラー（修正の保存で直せる）にする */
+function sampleCandidate(def: { key: TableKey; label: string; fields: readonly FieldDef[]; nameKey: string }, n: number, blank: boolean): Record<string, FieldValue> {
+  const out: Record<string, FieldValue> = {};
+  for (const f of def.fields) {
+    if (!f.required && f.key !== def.nameKey) continue;
+    if (f.type === "number") out[f.key] = Math.max(f.min ?? 0, 1);
+    else if (f.digits) out[f.key] = String(n);
+    else out[f.key] = `mock-${f.key}-${n}`.slice(0, f.maxLength ?? 255);
+  }
+  out[def.nameKey] = blank ? "" : `モックの${def.label} ${n}`.slice(0, def.fields.find((f) => f.key === def.nameKey)?.maxLength ?? 255);
+  return out;
+}
+
 const isValues = (v: unknown): v is Record<string, FieldValue> =>
   typeof v === "object" && v !== null && !Array.isArray(v) && Object.values(v).every((x) => x === null || typeof x === "string" || typeof x === "number");
 
@@ -92,6 +110,40 @@ export function createHandlers(store: MockStore = createMockStore(), base: strin
     const record: DataRecord = { id: id(), values: { ...values }, createdAt: t, updatedAt: t, deletedAt: null };
     store.rows[key].push(record);
     return record;
+  }
+
+  /** 画面から作ったジョブを 1 段進める（待機 → 抽出中 → レビュー待ち。note に fail を含めると 1 回目は失敗）。初期データのジョブは動かさない */
+  function advance(job: ExtractionJob) {
+    const sim = store.simulated.get(job.id);
+    if (!sim) return;
+    sim.reads += 1;
+    if (job.status === "uploaded" && sim.reads >= 1) {
+      Object.assign(job, { status: "extracting", attempts: job.attempts + 1, startedAt: now() });
+    } else if (job.status === "extracting" && sim.reads >= 2) {
+      if (sim.fail) {
+        sim.fail = false;
+        Object.assign(job, { status: "failed", failureReason: "Vertex AI のクォータ超過（429）です。時間をおいて再試行してください（モック）", finishedAt: now() });
+        return;
+      }
+      const def = getTableDef(job.resource)!;
+      const items = [sampleCandidate(def, 1, false), sampleCandidate(def, 2, true)];
+      for (const payload of items) {
+        store.staging.unshift({
+          id: id(), jobId: String(job.id), mediaId: job.mediaId, resource: def.key, operation: "create", targetId: null, extracted: payload, corrected: null, payload,
+          validationErrors: validateValues(def.fields, payload, "create"), status: "pending", rejectReason: null, reviewedBy: null, reviewedAt: null, appliedId: null, createdAt: now(),
+        });
+      }
+      Object.assign(job, { status: "extracted", candidates: items.length, inputTokens: 1_500, outputTokens: 200, finishedAt: now() });
+    }
+  }
+
+  /** 承認・却下の結果を反映した、画面向けのジョブ（API と同じ導出） */
+  function jobView(job: ExtractionJob): ExtractionJob {
+    const mine = store.staging.filter((s) => s.jobId === String(job.id));
+    if (mine.length === 0 || job.status !== "extracted") return { ...job, media: store.media.get(job.mediaId) ?? job.media };
+    const review = { pending: mine.filter((s) => s.status === "pending").length, registered: mine.filter((s) => s.status === "registered").length, rejected: mine.filter((s) => s.status === "rejected").length };
+    const status = review.pending > 0 ? "extracted" : review.registered > 0 ? "registered" : "rejected";
+    return { ...job, status, review, candidates: Math.max(job.candidates, mine.length), media: store.media.get(job.mediaId) ?? job.media };
   }
 
   return [
@@ -201,6 +253,19 @@ export function createHandlers(store: MockStore = createMockStore(), base: strin
       store.staging.unshift(item);
       return HttpResponse.json(item, { status: 201 });
     }),
+    http.put(url("/staging/:id/corrected"), async ({ request, params }) => {
+      const s = store.staging.find((x) => x.id === Number(params.id));
+      if (!s) return notFound();
+      const b = (await request.json().catch(() => null)) as { corrected?: unknown } | null;
+      if (!b || !("corrected" in b)) return apiError(422, "validation_failed", "入力に誤りがあります", [{ field: "corrected", message: "必須です" }]);
+      if (b.corrected !== null && !isValues(b.corrected)) return apiError(422, "validation_failed", "入力に誤りがあります", [{ field: "corrected", message: "JSON オブジェクトで指定してください" }]);
+      if (s.status !== "pending") return apiError(409, "conflict", "conflict: status is " + s.status);
+      const def = getTableDef(s.resource);
+      s.corrected = b.corrected as Record<string, FieldValue> | null;
+      s.payload = s.corrected ?? s.extracted;
+      s.validationErrors = def ? validateValues(def.fields, s.payload as Record<string, FieldValue>, s.operation === "update" ? "update" : "create") : [];
+      return HttpResponse.json(s);
+    }),
     http.post(url("/staging/:id/approve"), ({ params }) => {
       const s = store.staging.find((x) => x.id === Number(params.id));
       if (!s) return notFound();
@@ -235,6 +300,47 @@ export function createHandlers(store: MockStore = createMockStore(), base: strin
       return HttpResponse.json(s);
     }),
 
+    // ---- 抽出ジョブ（Vertex AI の代わりに、画面から作ったジョブを少しずつ進める） ----
+    http.get(url("/extraction/jobs"), ({ request }) => {
+      const u = new URL(request.url);
+      store.jobs.forEach(advance);
+      const status = u.searchParams.get("status");
+      const resource = u.searchParams.get("resource");
+      const mediaId = u.searchParams.get("mediaId");
+      const rows = store.jobs.map(jobView).filter((j) => (!status || j.status === status) && (!resource || j.resource === resource) && (!mediaId || j.mediaId === Number(mediaId))).sort((a, b) => b.id - a.id);
+      return HttpResponse.json(paginate(rows, u));
+    }),
+    http.post(url("/extraction/jobs"), async ({ request }) => {
+      const b = (await request.json().catch(() => null)) as { mediaId?: unknown; resource?: unknown; note?: unknown } | null;
+      if (!b || !Number.isInteger(b.mediaId) || typeof b.resource !== "string") return apiError(400, "bad_request", "invalid request");
+      const def = getTableDef(b.resource);
+      const media = store.media.get(b.mediaId as number);
+      if (!def) return apiError(422, "validation_failed", "入力に誤りがあります", [{ field: "resource", message: "未知のデータ種別です" }]);
+      if (!media) return apiError(422, "validation_failed", "入力に誤りがあります", [{ field: "mediaId", message: "存在しない素材です" }]);
+      const note = typeof b.note === "string" && b.note ? b.note : null;
+      const job: ExtractionJob = {
+        id: id(), mediaId: media.id, media, resource: def.key, note, status: "uploaded", model: "gemini-4-hydrogen", attempts: 0, failureReason: null, candidates: 0,
+        review: { pending: 0, registered: 0, rejected: 0 }, inputTokens: null, outputTokens: null, createdBy: MOCK_OPERATOR, createdAt: now(), startedAt: null, finishedAt: null,
+      };
+      store.jobs.unshift(job);
+      store.simulated.set(job.id, { reads: 0, fail: Boolean(note?.includes("fail")) });
+      return HttpResponse.json(jobView(job), { status: 201 });
+    }),
+    http.get(url("/extraction/jobs/:id"), ({ params }) => {
+      const job = store.jobs.find((j) => j.id === Number(params.id));
+      if (!job) return notFound();
+      advance(job);
+      return HttpResponse.json(jobView(job));
+    }),
+    http.post(url("/extraction/jobs/:id/retry"), ({ params }) => {
+      const job = store.jobs.find((j) => j.id === Number(params.id));
+      if (!job) return notFound();
+      if (job.status !== "failed") return apiError(409, "conflict", `conflict: status is ${job.status}（再試行できるのは失敗したジョブだけです）`);
+      Object.assign(job, { status: "uploaded", failureReason: null, finishedAt: null });
+      store.simulated.set(job.id, { reads: 0, fail: false });
+      return HttpResponse.json(jobView(job));
+    }),
+
     // ---- 監査ログ ----
     http.get(url("/audit"), ({ request }) => {
       const u = new URL(request.url);
@@ -246,6 +352,13 @@ export function createHandlers(store: MockStore = createMockStore(), base: strin
     }),
 
     // ---- 素材 ----
+    http.get(url("/media"), ({ request }) => {
+      const u = new URL(request.url);
+      const kind = u.searchParams.get("kind");
+      if (kind && kind !== "image" && kind !== "video") return apiError(422, "validation_failed", "入力に誤りがあります", [{ field: "kind", message: "image または video を指定してください" }]);
+      const rows = [...store.media.values()].filter((m) => !kind || m.kind === kind).sort((a, b) => b.id - a.id);
+      return HttpResponse.json(paginate(rows, u));
+    }),
     http.post(url("/media/upload-url"), async ({ request }) => {
       const b = (await request.json().catch(() => null)) as { kind?: "image" | "video"; filename?: string; contentType?: string; size?: number } | null;
       if (!b || (b.kind !== "image" && b.kind !== "video") || !b.filename || !b.contentType || !Number.isInteger(b.size)) return apiError(400, "bad_request", "invalid body");

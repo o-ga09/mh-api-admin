@@ -1,6 +1,6 @@
 // 管理 API のエラーと、ユーザー向けメッセージへの変換。Go 側の統一エラー形式（docs/api/openapi.yaml の Error）に対応する。
 
-export type ApiErrorCode = "bad_request" | "unauthorized" | "forbidden" | "not_found" | "conflict" | "validation_failed" | "unavailable" | "internal";
+export type ApiErrorCode = "bad_request" | "unauthorized" | "forbidden" | "not_found" | "conflict" | "validation_failed" | "rate_limited" | "unavailable" | "internal";
 export type FieldMessage = { field: string; message: string };
 
 /** ADMIN_API_BASE_URL / AUTH_SHARED_SECRET が未設定 */
@@ -53,7 +53,8 @@ const BY_STATUS: Record<number, { title: string; detail: string }> = {
   409: { title: "現在の状態では実行できません", detail: "すでに処理済みの可能性があります。画面を更新して確認してください。" },
   413: { title: "送信するデータが大きすぎます", detail: "本文は 1 MiB までです。" },
   422: { title: "入力内容に誤りがあります", detail: "メッセージを確認して修正してください。" },
-  503: { title: "この機能は API 側で設定されていません", detail: "素材の保存先（R2）の環境変数が未設定の可能性があります。" },
+  429: { title: "1 日あたりの抽出ジョブの上限に達しました", detail: "24 時間あたりの上限（EXTRACT_DAILY_LIMIT）を超えています。時間をおいて再実行してください。" },
+  503: { title: "この機能は API 側で設定されていません", detail: "素材の保存先（R2）、または抽出（Vertex AI: VERTEX_PROJECT）の環境変数が未設定の可能性があります。" },
 };
 
 /** Next.js の中継（app/api/proxy）が返すエラーコード */

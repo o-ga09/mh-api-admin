@@ -7,8 +7,9 @@ import { toUserError } from "../api/errors.ts";
 import { adminApi } from "./client.ts";
 import { keys } from "./keys.ts";
 
-export function useStagingList(params: ListStagingParams, options: { enabled?: boolean } = {}) {
-  return useQuery({ queryKey: keys.stagingList(params), queryFn: () => adminApi.listStaging(params), placeholderData: keepPreviousData, enabled: options.enabled });
+/** pollMs を渡すと、その間隔で取り直す（抽出中のジョブの候補が登録されるのを待つとき） */
+export function useStagingList(params: ListStagingParams, options: { enabled?: boolean; pollMs?: number | false } = {}) {
+  return useQuery({ queryKey: keys.stagingList(params), queryFn: () => adminApi.listStaging(params), placeholderData: keepPreviousData, enabled: options.enabled, refetchInterval: options.pollMs ?? false });
 }
 
 /** サイドメニューのバッジ用。取得できなくても画面は使えるので、呼び出し側は data が無ければバッジを出さない */
@@ -53,4 +54,10 @@ export function useDecideStaging() {
 export function useCreateStaging() {
   const invalidate = useInvalidateStaging();
   return useMutation({ mutationFn: (input: CreateStagingInput) => adminApi.createStaging(input), onSuccess: invalidate });
+}
+
+/** 修正後データの保存（null で修正を取り消す）。検証は API が修正後の値でやり直すので、一覧も取り直す */
+export function useSaveCorrected() {
+  const invalidate = useInvalidateStaging();
+  return useMutation({ mutationFn: ({ id, corrected }: { id: number; corrected: Record<string, unknown> | null }) => adminApi.saveCorrected(id, corrected), onSuccess: invalidate });
 }

@@ -167,3 +167,66 @@ test("a failed connection is an ApiNetworkError", async () => {
     globalThis.fetch = original;
   }
 });
+
+const jobBody = (over: Record<string, unknown> = {}) => ({
+  id: 12, mediaId: 9, media: { id: 9, kind: "video", key: "videos/2026/12/05/x.mp4", filename: "boss.mp4", contentType: "video/mp4", size: 100, createdAt: "2026-12-05T00:00:00Z" },
+  resource: "monster", note: null, status: "uploaded", model: "gemini-4-hydrogen", attempts: 0, failureReason: null, candidates: 0, review: { pending: 0, registered: 0, rejected: 0 },
+  inputTokens: null, outputTokens: null, createdBy: "owner@example.com", createdAt: "2026-12-05T00:00:00Z", startedAt: null, finishedAt: null, ...over,
+});
+
+test("extraction jobs: list filters, get, create and retry use the documented method, path and body", async () => {
+  await withFetch((c) => {
+    if (c.method === "POST" && c.url.endsWith("/extraction/jobs")) return json(jobBody({ note: "ヒント" }), { status: 201 });
+    if (c.method === "POST") return json(jobBody({ status: "uploaded" }));
+    if (c.url.includes("/extraction/jobs?")) return json({ items: [jobBody({ status: "failed", failureReason: "理由" })], total: 1, page: 1, pageSize: 20 });
+    return json(jobBody({ status: "extracting", media: null, startedAt: "2026-12-05T00:01:00Z" }));
+  }, async (m) => {
+    const api = testApi();
+    const list = await api.listJobs({ status: "failed", resource: "monster", mediaId: 9, page: 2, pageSize: 10 });
+    assert.deepEqual([list.items[0].status, list.items[0].failureReason, list.items[0].media?.filename], ["failed", "理由", "boss.mp4"]);
+    assert.deepEqual(Object.fromEntries(new URL(m.calls[0].url).searchParams), { status: "failed", resource: "monster", mediaId: "9", page: "2", pageSize: "10" });
+    const got = await api.getJob(12);
+    assert.deepEqual([got.status, got.media, got.startedAt], ["extracting", null, "2026-12-05T00:01:00Z"]);
+    const created = await api.createJob({ mediaId: 9, resource: "monster", note: "ヒント" });
+    assert.equal(created.note, "ヒント");
+    await api.retryJob(12);
+    assert.deepEqual([m.calls[1].method, m.calls[1].url], ["GET", "http://app.test/api/proxy/extraction/jobs/12"]);
+    assert.deepEqual([m.calls[2].method, m.calls[2].url, m.calls[2].body], ["POST", "http://app.test/api/proxy/extraction/jobs", JSON.stringify({ mediaId: 9, resource: "monster", note: "ヒント" })]);
+    assert.deepEqual([m.calls[3].method, m.calls[3].url, m.calls[3].body], ["POST", "http://app.test/api/proxy/extraction/jobs/12/retry", undefined]);
+  });
+});
+
+test("extraction jobs: 429 (daily limit) and 503 (not configured) are ApiErrors; an unknown status is a response error", async () => {
+  await withFetch(() => err(429, "rate_limited", "上限に達しました"), async () => {
+    await assert.rejects(testApi().createJob({ mediaId: 1, resource: "monster" }), (e) => e instanceof ApiError && e.status === 429 && e.code === "rate_limited");
+  });
+  await withFetch(() => err(503, "unavailable", "feature is not configured"), async () => {
+    await assert.rejects(testApi().createJob({ mediaId: 1, resource: "monster" }), (e) => e instanceof ApiError && e.status === 503);
+  });
+  await withFetch(() => json(jobBody({ status: "approved" })), async () => {
+    await assert.rejects(testApi().getJob(12), ApiResponseError);
+  });
+});
+
+test("saveCorrected: PUT with the corrected object, or null to clear it", async () => {
+  const item = { id: 5, jobId: "12", resource: "monster", operation: "create", extracted: { name: "" }, corrected: { name: "リオ" }, payload: { name: "リオ" }, status: "pending", createdAt: "2026-12-05T00:00:00Z" };
+  await withFetch(() => json(item), async (m) => {
+    const api = testApi();
+    assert.deepEqual((await api.saveCorrected(5, { name: "リオ" })).corrected, { name: "リオ" });
+    await api.saveCorrected(5, null);
+    assert.deepEqual([m.calls[0].method, m.calls[0].url, m.calls[0].body], ["PUT", "http://app.test/api/proxy/staging/5/corrected", JSON.stringify({ corrected: { name: "リオ" } })]);
+    assert.equal(m.calls[1].body, JSON.stringify({ corrected: null }));
+  });
+  await withFetch(() => err(409, "conflict", "conflict"), async () => {
+    await assert.rejects(testApi().saveCorrected(5, {}), (e) => e instanceof ApiError && e.status === 409);
+  });
+});
+
+test("listMedia: kind and paging", async () => {
+  const media = { id: 9, kind: "image", key: "images/x.png", filename: "boss.png", contentType: "image/png", size: 10, createdAt: "2026-12-04T00:00:00Z" };
+  await withFetch(() => json({ items: [media], total: 1, page: 1, pageSize: 50 }), async (m) => {
+    const page = await testApi().listMedia({ kind: "image", pageSize: 50 });
+    assert.equal(page.items[0].filename, "boss.png");
+    assert.deepEqual(Object.fromEntries(new URL(m.calls[0].url).searchParams), { kind: "image", pageSize: "50" });
+  });
+});

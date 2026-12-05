@@ -4,10 +4,9 @@ import type { HealthStatus, JobStatus, StagingStatus, ValidationLevel } from "@/
 export const healthKind = (s: HealthStatus): StatusKind => (s === "ok" ? "ok" : s === "error" ? "error" : "unknown");
 
 export const JOB_STATUS: Record<JobStatus, { kind: StatusKind; label: string }> = {
-  uploaded: { kind: "pending", label: "アップロード済" },
+  uploaded: { kind: "pending", label: "待機中" },
   extracting: { kind: "running", label: "抽出中" },
   extracted: { kind: "review", label: "レビュー待ち" },
-  approved: { kind: "ok", label: "承認済" },
   registered: { kind: "done", label: "登録済" },
   failed: { kind: "error", label: "失敗" },
   rejected: { kind: "rejected", label: "却下" },

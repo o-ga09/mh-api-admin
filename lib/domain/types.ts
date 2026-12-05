@@ -133,21 +133,47 @@ export interface HealthDetail {
 }
 
 // ---- 抽出 ----
-export type JobStatus = "uploaded" | "extracting" | "extracted" | "approved" | "registered" | "failed" | "rejected";
+/**
+ * 抽出ジョブの状態（API の JobStatus）。uploaded = 待機、extracting = 抽出中、extracted = レビュー待ち、failed = 失敗。
+ * registered / rejected は、候補が全件レビュー済みになったあとの結果で、API が候補の状態から導く。
+ */
+export type JobStatus = "uploaded" | "extracting" | "extracted" | "failed" | "registered" | "rejected";
 /** API のステージングの状態。承認は本番への反映までを 1 回で行う（pending → registered） */
 export type StagingStatus = "pending" | "registered" | "rejected";
 
+export interface MediaInfo {
+  id: number;
+  kind: "image" | "video";
+  key: string;
+  filename: string;
+  contentType: string;
+  size: number;
+  createdAt: string;
+}
+
 export interface ExtractionJob {
-  id: string;
-  sourceName: string;
-  sourceKind: "image" | "video";
-  sourceKey: string;
-  targetTable: TableKey;
+  id: number;
+  mediaId: number;
+  /** 素材のメタデータ。素材の行が無ければ null */
+  media: MediaInfo | null;
+  /** 抽出するデータ種別（テーブル名）。未知の種別でも壊れないよう string */
+  resource: string;
+  note: string | null;
   status: JobStatus;
   model: string;
-  createdAt: string;
+  /** 実行を開始した回数（再試行を含む） */
+  attempts: number;
+  failureReason: string | null;
+  /** 登録した候補の数 */
   candidates: number;
-  failureReason?: string;
+  /** 候補の状態別の件数 */
+  review: { pending: number; registered: number; rejected: number };
+  inputTokens: number | null;
+  outputTokens: number | null;
+  createdBy: string;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
 }
 
 export interface StagingItem {

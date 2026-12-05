@@ -2,7 +2,7 @@
 
 MH-API 管理画面（個人用）。設計は [docs/](docs/README.md) を参照。API 仕様（OpenAPI）は [公開ドキュメント](https://o-ga09.github.io/mh-api-admin/)（`main` へのマージ後に GitHub Pages で公開）。
 
-> 現状: Google ログイン + 許可リストの認証（Auth.js）、管理 API（Go）への署名付きクライアント、データ・ステージング・監査ログ・ヘルス（DB のみ）・素材の署名付き URL の画面接続まで。抽出ジョブ（Vertex AI）は、バックエンド（API・ワーカー）は実装済みで実機未確認、画面はまだ未接続で、画面に「未接続」と表示して固定のモック値を出す（Issue #15。UI の接続は次の PR）。
+> 現状: Google ログイン + 許可リストの認証（Auth.js）、管理 API（Go）への署名付きクライアント、データ・ステージング・監査ログ・ヘルス（DB のみ）・素材の署名付き URL の画面接続まで。抽出ジョブ（Vertex AI。API・ワーカー・画面）、修正後データの保存、素材一覧まで接続済み（Issue #15。実際の Vertex AI・R2 は未確認）。
 
 ## 開発
 
@@ -31,8 +31,27 @@ node scripts/e2e-api.mjs               # テスト用 DB に繋いだ API 付き
 | データ管理（一覧・検索・フィルタ・ページング・取得・作成・更新・削除） | API |
 | 承認待ち（一覧・承認 = 本番へ反映・却下）、監査ログ | API |
 | ヘルス | データベースの死活だけ API。API 死活・R2・実行基盤（Pod / Deployment）・履歴は**未接続**（モック値。Issue #16） |
-| 素材アップロード | R2 の署名付き URL の発行とアップロード、候補の手動登録（ステージング作成）は API。「抽出を開始」（Vertex AI）と抽出ジョブ一覧は**未接続** |
-| 抽出結果レビュー | 候補と素材のプレビュー（署名付き URL）は API。ジョブの情報は**未接続**（API は実装済み）。候補の修正の保存も API は実装済みで、画面は読み取り専用のまま |
+| 素材アップロード・抽出ジョブ | R2 の署名付き URL の発行とブラウザからの直接アップロード、「抽出を開始」（抽出ジョブの作成）、抽出ジョブの一覧・再実行、候補の手動登録は API。ジョブは Vertex AI が未設定（`VERTEX_PROJECT`）だと作成時に 503 と表示する |
+| 抽出結果レビュー | ジョブ（進行中は自動更新）、候補と素材のプレビュー（署名付き URL）、候補の値の修正の保存（修正後データ）、承認・却下、失敗したジョブの再実行は API |
+
+### R2 へのブラウザからの直接アップロード（CORS の設定が要る）
+
+素材（画像・動画）は、サーバーを通さず、ブラウザが発行された署名付き URL へ**直接 PUT** する（`components/extract/UploadForm.tsx`。署名付き URL の発行は `POST /api/proxy/media/upload-url`）。素材のプレビュー（署名付き GET）も同じく、ブラウザから R2 へ直接つなぐ。このため、R2 のバケット（`mh-api-admin-media`）に **CORS の設定が必要**（Cloudflare ダッシュボード → R2 → バケット → Settings → CORS policy）:
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://admin.mh-api.com"],
+    "AllowedMethods": ["PUT", "GET"],
+    "AllowedHeaders": ["Content-Type"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+- ローカルで実 R2 を試すときは、`AllowedOrigins` に `http://localhost:3000` などを足す。設定が無いと、画面は「R2 に接続できませんでした（ネットワーク、または R2 の CORS 設定を確認してください）」と表示する
+- 署名付き URL の署名には `Content-Type` と `Content-Length` が含まれる。画面は API が返した `headers`（`Content-Type`）をそのまま付けて PUT する
+- バケットは非公開のまま（署名なしでは取得できない。[ADR-0005](docs/adr/0005-store-source-media-in-r2.md)）。**実際の R2 での確認は未実施**（CORS は Cloudflare 側の設定で、コードからは確認できない。[実装前チェックリスト](docs/03-pre-implementation-checklist.md)）
 
 ### 画面の状態の確認
 
@@ -68,7 +87,6 @@ node scripts/e2e-api.mjs               # テスト用 DB に繋いだ API 付き
 | `lib/api` | 管理 API の型付きクライアント `client.ts`（`AdminApiClient`。fetch。応答は `schemas.ts` の zod で検証し、形が違えば `ApiResponseError`）、ブラウザ向けの中継 `proxy.ts`（セッション検証 + HMAC 署名付き fetch `signed-request.ts`。Go の `internal/middleware` と同じ署名で、テストベクトルは `testdata/`）、エラーのユーザー向け変換 `errors.ts` |
 | `lib/queries` | TanStack Query のフック（`useRecords` / `useRecord` / `useStagingList` / `useDecideStaging` など）。書き込み後は関連するクエリを無効化して取り直す |
 | `lib/domain` | 画面の型 `types.ts` と項目定義 `schema.ts`（Go の `internal/model/definitions.go` と `schema.test.ts` で突き合わせる）、フォームの検証 `form.ts` |
-| `lib/placeholder` | 管理 API がまだ無い項目（抽出ジョブ、API 死活・R2・Pod 等のヘルス）の仮表示。画面に「未接続」と出す |
 | `mocks` | MSW のハンドラ（`handlers.ts`）と初期データ（`db.ts`）。`browser.ts` はブラウザの Service Worker（`public/mockServiceWorker.js`）用 |
 | `components/views` | データを取得する画面本体（クライアントコンポーネント）。`app/(admin)/**/page.tsx` は params / searchParams を読んで渡すだけ |
 | `app/api/proxy` | ブラウザ → 管理 API の中継（上記） |

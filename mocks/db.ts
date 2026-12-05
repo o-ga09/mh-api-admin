@@ -1,6 +1,6 @@
 // 固定のダミーデータ（実在のゲームデータの正確さは保証しない）。
 // MSW のハンドラ（mocks/handlers.ts）の初期データ。画面・コンポーネントは直接 import しない。
-import type { AuditEntry, DataRecord, FieldMessage, FieldValue, StagingItem, TableKey } from "../lib/domain/types.ts";
+import type { AuditEntry, DataRecord, ExtractionJob, FieldMessage, FieldValue, MediaInfo, StagingItem, TableKey } from "../lib/domain/types.ts";
 
 type Row = Record<string, FieldValue>;
 let seq = 0;
@@ -122,12 +122,43 @@ const stg = (id: number, jobId: string, resource: TableKey, payload: Record<stri
 });
 
 export const STAGING: StagingItem[] = [
-  stg(101, "job-0412", "monster", { monster_id: "r-silver", name: "リオレウス亜種", name_en: "Silver Rathalos", another_name: "銀火竜", element: "火", description: "銀色の鱗をもつ。" }, "pending", [], "2026-12-03T20:52:00+09:00"),
-  stg(102, "job-0412", "monster", { monster_id: "", name: "", name_en: "Azure Rathalos", another_name: "蒼火竜", element: "火", description: null }, "pending", [{ field: "name", message: "必須です" }, { field: "monster_id", message: "必須です" }], "2026-12-03T20:52:00+09:00"),
-  stg(99, "job-0408", "tribe", { tribe_id: "t-fanged", name_ja: "牙獣種", name_en: "Fanged Beast", description: "四足の獣", monster_id: null }, "registered"),
-  stg(98, "job-0408", "tribe", { tribe_id: "t-leviathan", name_ja: "海竜種", name_en: "Leviathan", description: "水中に適応した竜", monster_id: null }, "registered"),
-  stg(97, "job-0408", "tribe", { tribe_id: "t-wyvern", name_ja: "飛竜種", name_en: "Flying Wyvern", description: "翼を持つ竜", monster_id: null }, "pending", [{ field: "tribe_id", message: "既に使われている ID です" }]),
-  stg(90, "job-0407", "item", { item_id: "i-xxx", name: "不明な素材", image_url: null, monster_id: null }, "rejected", [], "2026-12-01T23:12:00+09:00"),
+  stg(101, "7", "monster", { monster_id: "r-silver", name: "リオレウス亜種", name_en: "Silver Rathalos", another_name: "銀火竜", element: "火", description: "銀色の鱗をもつ。" }, "pending", [], "2026-12-03T20:52:00+09:00"),
+  stg(102, "7", "monster", { monster_id: "", name: "", name_en: "Azure Rathalos", another_name: "蒼火竜", element: "火", description: null }, "pending", [{ field: "name", message: "必須です" }, { field: "monster_id", message: "必須です" }], "2026-12-03T20:52:00+09:00"),
+  stg(99, "3", "tribe", { tribe_id: "t-fanged", name_ja: "牙獣種", name_en: "Fanged Beast", description: "四足の獣", monster_id: null }, "registered"),
+  stg(98, "3", "tribe", { tribe_id: "t-leviathan", name_ja: "海竜種", name_en: "Leviathan", description: "水中に適応した竜", monster_id: null }, "registered"),
+  stg(97, "3", "tribe", { tribe_id: "t-wyvern", name_ja: "飛竜種", name_en: "Flying Wyvern", description: "翼を持つ竜", monster_id: null }, "pending", [{ field: "tribe_id", message: "既に使われている ID です" }]),
+  stg(90, "2", "item", { item_id: "i-xxx", name: "不明な素材", image_url: null, monster_id: null }, "rejected", [], "2026-12-01T23:12:00+09:00"),
+];
+
+const med = (id: number, kind: "image" | "video", filename: string, size: number, createdAt: string): MediaInfo => ({
+  id, kind, key: `${kind}s/mock/${id}/${filename}`, filename, contentType: kind === "video" ? "video/mp4" : filename.endsWith(".jpg") ? "image/jpeg" : "image/png", size, createdAt,
+});
+
+/** 素材の初期データ（MSW のモック。実体はないので、閲覧 URL はダミーの画像を返す） */
+export const MEDIA: MediaInfo[] = [
+  med(7, "image", "monster-select-rathalos.png", 482_000, "2026-12-03T20:47:00+09:00"),
+  med(6, "video", "weapon-tree-longsword.mp4", 18_400_000, "2026-12-03T20:29:00+09:00"),
+  med(5, "image", "armor-set-zinogre.jpg", 910_000, "2026-12-03T19:14:00+09:00"),
+  med(4, "image", "skill-list.png", 305_000, "2026-12-02T22:04:00+09:00"),
+  med(3, "image", "tribe-table.png", 288_000, "2026-12-02T21:39:00+09:00"),
+  med(2, "image", "blurry-capture.png", 120_000, "2026-12-01T23:09:00+09:00"),
+  med(1, "video", "intro-movie.mp4", 52_000_000, "2026-12-01T21:58:00+09:00"),
+];
+
+const job = (id: number, resource: TableKey, status: ExtractionJob["status"], createdAt: string, extra: Partial<ExtractionJob> = {}): ExtractionJob => ({
+  id, mediaId: id, media: MEDIA.find((m) => m.id === id) ?? null, resource, note: null, status, model: "gemini-4-hydrogen", attempts: status === "uploaded" ? 0 : 1, failureReason: null,
+  candidates: 0, review: { pending: 0, registered: 0, rejected: 0 }, inputTokens: null, outputTokens: null, createdBy: "owner@example.com", createdAt, startedAt: status === "uploaded" ? null : createdAt, finishedAt: null, ...extra,
+});
+
+/** 抽出ジョブの初期データ（ステージング STAGING の jobId はジョブ id の 10 進文字列） */
+export const JOBS: ExtractionJob[] = [
+  job(7, "monster", "extracted", "2026-12-03T20:48:00+09:00", { candidates: 2, review: { pending: 2, registered: 0, rejected: 0 }, inputTokens: 1_820, outputTokens: 240, finishedAt: "2026-12-03T20:52:00+09:00" }),
+  job(6, "weapon", "extracting", "2026-12-03T20:30:00+09:00"),
+  job(5, "armor", "failed", "2026-12-03T19:15:00+09:00", { failureReason: "モデルの出力を読み取れませんでした（出力スキーマに合いません）", finishedAt: "2026-12-03T19:17:00+09:00" }),
+  job(4, "skill", "registered", "2026-12-02T22:05:00+09:00", { candidates: 4, review: { pending: 0, registered: 4, rejected: 0 }, finishedAt: "2026-12-02T22:08:00+09:00" }),
+  job(3, "tribe", "extracted", "2026-12-02T21:40:00+09:00", { candidates: 3, review: { pending: 1, registered: 2, rejected: 0 }, finishedAt: "2026-12-02T21:44:00+09:00" }),
+  job(2, "item", "rejected", "2026-12-01T23:10:00+09:00", { candidates: 1, review: { pending: 0, registered: 0, rejected: 1 }, finishedAt: "2026-12-01T23:12:00+09:00" }),
+  job(1, "monster", "uploaded", "2026-12-01T22:00:00+09:00"),
 ];
 
 export const AUDIT: AuditEntry[] = [
