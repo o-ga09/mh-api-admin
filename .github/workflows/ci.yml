@@ -91,6 +91,12 @@ jobs:
       - name: Build
         run: pnpm run build
 
+      - name: Install Playwright browsers
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: E2E (Playwright)
+        run: pnpm run test:e2e
+
   openapi:
     name: OpenAPI
     runs-on: ubuntu-latest

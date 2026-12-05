@@ -11,7 +11,8 @@ pnpm install
 pnpm run dev          # http://localhost:3000
 pnpm run lint
 pnpm run build
-pnpm test              # 署名・許可リスト・ルート保護・API クライアント（fetch をモックしてエラー変換・ページングなど）・中継（セッション検証・署名・CSRF）・MSW ハンドラの単体テスト（Go 側は go test ./internal/middleware）
+pnpm test              # 署名・許可リスト・ルート保護・API クライアント・中継・MSW ハンドラの単体テスト + 主要画面のコンポーネントテスト（Go 側は go test -race ./internal/...）
+pnpm run test:e2e      # Playwright E2E（認証ガード・主要画面の操作・ライト/ダーク表示確認）
 node scripts/check-contrast.mjs        # ライト/ダークの文字コントラスト(WCAG AA 4.5:1)を検証
 node scripts/screenshots.mjs           # AUTH_SECRET、ALLOWED_SUBS=screenshot-owner、NEXT_PUBLIC_API_MOCKING=enabled を付けた dev サーバー(-p 3100)を起動した状態で docs/screenshots/ に出力
 node scripts/e2e-api.mjs               # テスト用 DB に繋いだ API 付きの dev サーバー(-p 3100)に対して、一覧・作成・更新・削除・承認・却下を画面操作で通す（下記）
