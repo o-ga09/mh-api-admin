@@ -10,7 +10,7 @@
       ▼
 [自宅 k3s クラスタ: Pod mh-api-admin（Next.js 16.5 standalone、port 3000）]（[ADR-0008](adr/0008-run-on-k3s-instead-of-vercel.md)）
       │  UI（Auth.js で認証）→ 中継 `/api/proxy/**`（セッション検証 + HMAC 署名）
-      │  → 同じプロセスの Go Route Handlers（`app/api/admin/[...path]/route.go`。[ADR-0006](adr/0006-db-access-via-go-gorm-functions.md)。実験機能）
+      │  → 同じプロセスの Go Route Handlers（`app/api/admin/**/route.go`。エンドポイントごとのファイル。[ADR-0006](adr/0006-db-access-via-go-gorm-functions.md)。実験機能）
       ├──► クラスタ内 MySQL（`mysql.mysql.svc.cluster.local:3306`。MH-API の本番 DB）… データ管理・ステージング・監査・素材メタデータ（Read / Write のユーザーを分ける）
       ├──► Cloudflare R2                      … 元画像・動画。署名付き URL の発行（実装済み）
       ├──► Vertex AI                          … 抽出（未実装。Issue #15）

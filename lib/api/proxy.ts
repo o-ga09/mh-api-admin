@@ -2,7 +2,7 @@ import { ApiConfigError, ApiNetworkError, PROXY_ERROR } from "./errors.ts";
 import type { Operator } from "./sign.ts";
 import { signedRequest } from "./signed-request.ts";
 
-// ブラウザから管理 API を呼ぶための中継（app/api/proxy/[...path]/route.ts の中身。Next.js 非依存にしてテストできるようにしている）。
+// ブラウザから管理 API を呼ぶための中継（app/api/proxy/**/route.ts が lib/api/proxy-route.ts 経由で呼ぶ中身。Next.js 非依存にしてテストできるようにしている）。
 // ブラウザは署名シークレットを持たないので、/api/proxy/** へ普通に fetch する → ここでログイン中の操作者を検証し、署名を付けて Go の /api/admin/** へ渡す。
 
 const FORWARDED_RESPONSE_HEADERS = ["Content-Type", "X-Request-Id"];

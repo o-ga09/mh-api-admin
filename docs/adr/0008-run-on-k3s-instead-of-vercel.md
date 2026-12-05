@@ -49,7 +49,7 @@ Chosen option: "Next.js アプリごと自宅 k3s クラスタにコンテナで
 
 - ADR-0001 の「Vercel にデプロイする」を本 ADR で置き換える（ADR-0001 は `superseded by ADR-0008`）。**認証だけで非公開を保つ方針、`noindex`、プレビュー相当の環境にも同じ認証をかける方針は引き継ぐ**（ADR-0001 の該当部分、ADR-0002）
 - ADR-0003 の「到達経路: Cloudflare Tunnel + Access のサービストークン」は使わない。**Read / Write の接続分離、DDL 権限を持たせない、論理削除、バリデーションを管理画面側に持つ判断はそのまま**
-- ADR-0006 の「Vercel 上での `route.go` の対応は未確認」は解消した（Vercel では動かさない）。Go の入口は `route.go` だけという構成は変えない。キャッチオール 1 本にまとめた理由（Vercel の Function 数の上限）はなくなった。動的ルートに戻すかは Issue #29 で扱う（未決。本 ADR では決めない）
+- ADR-0006 の「Vercel 上での `route.go` の対応は未確認」は解消した（Vercel では動かさない）。Go の入口が `route.go` というのは変えない（エンドポイントごとに置く）。キャッチオール 1 本にまとめた理由（Vercel の Function 数の上限）はなくなった。動的ルート（キャッチオール）をやめて静的なルートに戻すことは、Issue #29 で実施した（ADR-0006 の 2026-12-05 変更）
 - **ヘルス（ADR-0004 / [02-spec.md](../02-spec.md) §5）の取得**: Vercel Cron は使わない。k3s 上のサーバーが定期的に取得して結果を保存する方向とし、`mh-api` namespace の Pod / Deployment の状態は、クラスタ内で読み取り専用の ServiceAccount を使って Kubernetes API から取得できる（オーナー確認）。**定期実行の仕組み（アプリ内のスケジューラか CronJob か）、ServiceAccount と RBAC の定義（infra 側）、履歴の保存先は未実装・未決定**（Issue #16。[03-pre-implementation-checklist.md](../03-pre-implementation-checklist.md)）
 - Vertex AI の呼び出し元もクラスタ内になる。認証方式（サービスアカウントキーなど）は未決定で、Vertex AI の抽出自体が未実装（Issue #15）
 
