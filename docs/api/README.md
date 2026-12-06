@@ -32,7 +32,8 @@ internal/model      データ種別の定義（15 テーブル）・検証・管
 internal/repository GORM でのテーブル操作（接続は呼び出し側が渡す）
 internal/service    検証 + トランザクション + 監査ログ（Echo に依存しない）
 internal/audit      監査ログの記録
-internal/staging    ステージングの登録・修正後データの保存・承認・却下
+internal/staging    ステージングの登録・修正後データの保存・承認・却下、CSV の取り込み（ImportCSV）とジョブ単位の一括承認（ApproveJob）
+internal/csvimport  CSV を項目定義に沿った行へ変換（形式の誤りは行番号つきで拒否）
 internal/extract    抽出ジョブ（ジョブの作成・再試行、サーバー内のワーカー、素材の取得（R2）、Vertex AI（`Extractor`。フェイクあり）、出力スキーマの導出と結果の検証）
 internal/media      素材の R2 署名付き URL（aws-sdk-go-v2 の S3 presign）とメタデータ
 internal/testdb     テスト・ローカル用の MySQL（MH-API のテーブルは GORM の AutoMigrate。本番には実行しない）

@@ -47,6 +47,8 @@ tags:
     description: データ種別（15 テーブル）の一覧・取得・作成・更新・論理削除
   - name: staging
     description: 抽出結果の候補の登録・一覧・承認・却下
+  - name: import
+    description: CSV 取り込み（CSV の行をステージングへ pending で登録する）
   - name: media
     description: 素材（画像・動画）の R2 への署名付き URL の発行（アップロード用 PUT / 閲覧用 GET）
   - name: extraction
@@ -357,6 +359,52 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /api/admin/staging/approve-batch:
+    post:
+      operationId: approveStagingBatch
+      tags: [staging]
+      summary: ジョブの承認待ちを一括承認（本番テーブルへ反映）
+      description: |
+        ジョブ（`jobId`）の `pending` の候補を、id の昇順で `afterId` より後から最大 `limit` 件（既定 200、最大 500）、1 件ずつ承認する。
+        1 件ごとに、承認（`POST /staging/{id}/approve`）と同じ検証・書き込み経路・トランザクションで確定する。
+        検証などで承認できない候補は `failed` に入れて次へ進み、その候補は `pending` のまま残る（`failed` は先頭 50 件まで。総数は `failedCount`）。
+        `hasMore` が `true` の間は、応答の `lastId` を `afterId` に渡して繰り返す（失敗した候補を繰り返し処理しないため）。
+        参照先（例: `armor_skill` の `skill_id`）が未承認だと検証に失敗するので、参照される側のジョブから承認する。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [jobId]
+              properties:
+                jobId: { type: string, maxLength: 64 }
+                afterId: { type: integer, format: int64, minimum: 0, default: 0, description: この id より後の候補から処理する }
+                limit: { type: integer, minimum: 0, maximum: 500, default: 200, description: "0 は既定値" }
+      responses:
+        "200":
+          description: 処理結果（承認できたのは `approved` 件）
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [approved, failed, failedCount, lastId, hasMore]
+                properties:
+                  approved: { type: integer }
+                  failed:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, message]
+                      properties:
+                        id: { type: integer, format: int64, description: ステージングの id }
+                        message: { type: string }
+                  failedCount: { type: integer }
+                  lastId: { type: integer, format: int64, description: 処理した最後の候補の id（候補がなければ 0）。次の `afterId` に渡す }
+                  hasMore: { type: boolean, description: 処理した範囲より後に、まだ `pending` の候補がある }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
   /api/admin/staging/{id}/approve:
     parameters:
       - $ref: "#/components/parameters/id"
@@ -441,6 +489,48 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+  /api/admin/import/csv:
+    post:
+      operationId: importCsv
+      tags: [import]
+      summary: CSV の行をステージングへ登録
+      description: |
+        データ種別 1 つ分の CSV を、ステージングへ `pending` で登録する。本番テーブルは変更しない（承認は `POST /staging/{id}/approve` または `POST /staging/approve-batch`）。
+        登録した候補は、応答の `jobId` でまとまる（`GET /staging?jobId=`）。
+
+        CSV の形式: UTF-8（BOM は読み飛ばす）、1 行目は API 名のヘッダ（`GET /resources` の項目名。順は問わない。必須項目の列は必須）、
+        空のセルは「値なし」、整数項目は 10 進の整数。1 回で 5,000 行・本文 1 MiB まで。
+        列の誤り・整数でない値・列数の違いがあれば、**1 件も登録せず** 422（行番号つき）を返す。
+        必須・長さ・参照などの項目の検証は、手入力・抽出と同じく `validationErrors` に保存し、承認時に再検証する。
+        本番に同じ行がある行は登録しない（`skipped`）。業務 ID（`GET /resources` の `businessId`）を持つ種別はその ID で、持たない種別は全項目の一致で判定する。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resource, csv]
+              properties:
+                resource: { type: string, maxLength: 64, description: データ種別の名前（`GET /resources` の `name`） }
+                csv: { type: string, description: CSV の本文 }
+      responses:
+        "201":
+          description: 登録した結果
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [jobId, resource, total, submitted, skipped]
+                properties:
+                  jobId: { type: string, description: "`csv-<データ種別>-<日時>`" }
+                  resource: { type: string }
+                  total: { type: integer, description: CSV のデータ行数 }
+                  submitted: { type: integer, description: ステージングに登録した件数 }
+                  skipped: { type: integer, description: 本番に既にあるため登録しなかった件数 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
   /api/admin/media:
     get:

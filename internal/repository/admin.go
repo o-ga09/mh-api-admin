@@ -93,6 +93,15 @@ func (s Staging) List(db *gorm.DB, q StagingQuery) ([]model.StagingItem, int64, 
 	return rows, total, err
 }
 
+// PendingIDs は、ジョブの承認待ちの候補の id を昇順に、afterID より大きいものから limit 件返す。
+func (s Staging) PendingIDs(db *gorm.DB, jobID string, afterID uint64, limit int) ([]uint64, error) {
+	var ids []uint64
+	err := db.Table(s.Table).
+		Where("job_id = ? AND status = ? AND id > ?", jobID, model.StagingPending, afterID).
+		Order("id ASC").Limit(limit).Pluck("id", &ids).Error
+	return ids, err
+}
+
 // Get は id で引く。見つからなければ gorm.ErrRecordNotFound。
 func (s Staging) Get(db *gorm.DB, id uint64) (*model.StagingItem, error) {
 	var item model.StagingItem

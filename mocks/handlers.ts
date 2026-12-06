@@ -1,6 +1,7 @@
 import { http, HttpResponse, type HttpHandler } from "msw";
 import { getTableDef, isTableKey, TABLES } from "../lib/domain/schema.ts";
 import type { AuditEntry, DataRecord, ExtractionJob, FieldDef, FieldMessage, FieldValue, MediaInfo, StagingItem, TableKey } from "../lib/domain/types.ts";
+import { parseCsv } from "./csv.ts";
 import { AUDIT, JOBS, MEDIA, STAGING, getTableRows } from "./db.ts";
 
 // 管理 API（docs/api/openapi.yaml）の MSW ハンドラ。画面の API クライアントが呼ぶ `{BASE}/**`（既定 /api/proxy/**）を、メモリ上のデータで返す。
@@ -112,6 +113,31 @@ export function createHandlers(store: MockStore = createMockStore(), base: strin
     const record: DataRecord = { id: id(), values: { ...values }, createdAt: t, updatedAt: t, deletedAt: null };
     store.rows[key].push(record);
     return record;
+  }
+
+  /** 候補を承認して本番へ反映する。できなければ API が返すエラー（なければ null = 承認した） */
+  function approveItem(s: StagingItem): { status: number; code: string; message: string; fields?: FieldMessage[] } | null {
+    if (s.status !== "pending") return { status: 409, code: "conflict", message: "already decided" };
+    const t = tableOf(s.resource);
+    if (!t) return { status: 422, code: "validation_failed", message: "unknown resource" };
+    const values = s.payload as Record<string, FieldValue>;
+    const errors = [...validateValues(t.def.fields, values, "create"), ...(s.operation === "create" ? duplicate(t.key, values) : [])];
+    if (errors.length) {
+      s.validationErrors = errors;
+      return { status: 422, code: "validation_failed", message: "validation failed", fields: errors };
+    }
+    let record: DataRecord | undefined;
+    if (s.operation === "update" && s.targetId !== null) {
+      record = store.rows[t.key].find((r) => r.id === s.targetId);
+      if (!record) return { status: 404, code: "not_found", message: "not found" };
+      record.values = { ...record.values, ...values };
+      record.updatedAt = now();
+    } else {
+      record = insert(t.key, values);
+    }
+    audit(t.key, record, s.operation === "update" ? "update" : "create", s.id);
+    Object.assign(s, { status: "registered", reviewedBy: MOCK_OPERATOR, reviewedAt: now(), appliedId: record.id, validationErrors: [] });
+    return null;
   }
 
   /** 画面から作ったジョブを 1 段進める（待機 → 抽出中 → レビュー待ち。note に fail を含めると 1 回目は失敗）。初期データのジョブは動かさない */
@@ -271,27 +297,57 @@ export function createHandlers(store: MockStore = createMockStore(), base: strin
     http.post(url("/staging/:id/approve"), ({ params }) => {
       const s = store.staging.find((x) => x.id === Number(params.id));
       if (!s) return notFound();
-      if (s.status !== "pending") return apiError(409, "conflict", "already decided");
-      const t = tableOf(s.resource);
-      if (!t) return apiError(422, "validation_failed", "unknown resource");
-      const values = s.payload as Record<string, FieldValue>;
-      const errors = [...validateValues(t.def.fields, values, "create"), ...(s.operation === "create" ? duplicate(t.key, values) : [])];
-      if (errors.length) {
-        s.validationErrors = errors;
-        return apiError(422, "validation_failed", "validation failed", errors);
+      const failure = approveItem(s);
+      return failure ? apiError(failure.status, failure.code, failure.message, failure.fields) : HttpResponse.json(s);
+    }),
+    http.post(url("/staging/approve-batch"), async ({ request }) => {
+      const b = (await request.json().catch(() => null)) as { jobId?: unknown; afterId?: unknown; limit?: unknown } | null;
+      if (!b || typeof b.jobId !== "string" || b.jobId === "") return apiError(422, "validation_failed", "validation failed", [{ field: "jobId", message: "必須です" }]);
+      const afterId = typeof b.afterId === "number" ? b.afterId : 0;
+      const limit = typeof b.limit === "number" && b.limit > 0 ? Math.min(b.limit, 500) : 200;
+      const pending = store.staging.filter((s) => s.jobId === b.jobId && s.status === "pending" && s.id > afterId).sort((x, y) => x.id - y.id);
+      const chunk = pending.slice(0, limit);
+      const failed: { id: number; message: string }[] = [];
+      let approved = 0;
+      for (const s of chunk) {
+        const failure = approveItem(s);
+        if (!failure) approved++;
+        else failed.push({ id: s.id, message: failure.fields?.map((f) => `${f.field}: ${f.message}`).join(" / ") || failure.message });
       }
-      let record: DataRecord | undefined;
-      if (s.operation === "update" && s.targetId !== null) {
-        record = store.rows[t.key].find((r) => r.id === s.targetId);
-        if (!record) return notFound();
-        record.values = { ...record.values, ...values };
-        record.updatedAt = now();
-      } else {
-        record = insert(t.key, values);
+      return HttpResponse.json({ approved, failed: failed.slice(0, 50), failedCount: failed.length, lastId: chunk.at(-1)?.id ?? 0, hasMore: pending.length > limit });
+    }),
+    http.post(url("/import/csv"), async ({ request }) => {
+      const b = (await request.json().catch(() => null)) as { resource?: unknown; csv?: unknown } | null;
+      const t = tableOf(b?.resource);
+      if (!b || !t) return apiError(400, "bad_request", "unknown resource");
+      if (typeof b.csv !== "string" || b.csv === "") return apiError(422, "validation_failed", "validation failed", [{ field: "csv", message: "必須です" }]);
+      const [header, ...lines] = parseCsv(b.csv);
+      if (!header) return apiError(422, "validation_failed", "validation failed", [{ field: "csv", message: "ヘッダ行がありません" }]);
+      const cols = header.map((h) => t.def.fields.find((f) => f.key === h.trim()));
+      const unknown = header.filter((_, i) => !cols[i]);
+      if (unknown.length) return apiError(422, "validation_failed", "validation failed", unknown.map((h) => ({ field: h, message: `「${t.def.label}」にない列です` })));
+      if (lines.length === 0) return apiError(422, "validation_failed", "validation failed", [{ field: "csv", message: "データ行がありません" }]);
+      const jobId = `csv-${t.key}-${now().replace(/\D/g, "").slice(0, 14)}`;
+      let submitted = 0;
+      let skipped = 0;
+      for (const line of lines) {
+        const payload: Record<string, FieldValue> = {};
+        line.forEach((cell, i) => {
+          const f = cols[i];
+          if (!f || cell === "") return;
+          payload[f.key] = f.type === "number" ? Number(cell) : cell;
+        });
+        if (duplicate(t.key, payload).length) {
+          skipped++;
+          continue;
+        }
+        store.staging.unshift({
+          id: id(), jobId, mediaId: null, resource: t.key, operation: "create", targetId: null, extracted: payload, corrected: null, payload,
+          validationErrors: validateValues(t.def.fields, payload, "create"), status: "pending", rejectReason: null, reviewedBy: null, reviewedAt: null, appliedId: null, createdAt: now(),
+        });
+        submitted++;
       }
-      audit(t.key, record, s.operation === "update" ? "update" : "create", s.id);
-      Object.assign(s, { status: "registered", reviewedBy: MOCK_OPERATOR, reviewedAt: now(), appliedId: record.id, validationErrors: [] });
-      return HttpResponse.json(s);
+      return HttpResponse.json({ jobId, resource: t.key, total: lines.length, submitted, skipped }, { status: 201 });
     }),
     http.post(url("/staging/:id/reject"), async ({ request, params }) => {
       const s = store.staging.find((x) => x.id === Number(params.id));
