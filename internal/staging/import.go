@@ -21,12 +21,15 @@ type ImportResult struct {
 	JobID     string // 登録した候補をまとめるジョブ ID（csv-<データ種別>-<日時>）。ステージングの絞り込みと一括承認に使う
 	Resource  string
 	Total     int // CSV のデータ行数
-	Submitted int // ステージングに pending で登録した件数
-	Skipped   int // 本番に既にあるため登録しなかった件数
+	Submitted int // ステージングに pending で登録した件数（Updated を含む）
+	Updated   int // うち、本番の既存の行を更新する候補（operation=update）の件数
+	Skipped   int // 本番に既に同じ内容があるため登録しなかった件数
 }
 
 // ImportCSV は CSV の行を、ステージングへ pending で登録する。本番テーブルは変更しない（承認は管理画面で行う）。
-// 形式の誤りがあれば、1 件も登録せず ValidationError を返す。本番に同じ行がある行は登録しない（上書きしない）。
+// 形式の誤りがあれば、1 件も登録せず ValidationError を返す。
+// 業務 ID が本番にある行は、内容が違う項目があれば更新の候補（operation=update、変更する項目だけ）として登録し、同じ内容なら登録しない。
+// 業務 ID を持たない種別は、全項目が一致する行が本番にあれば登録しない（更新の対象を決められないため）。
 // 項目の検証（必須・長さ・参照）は、手入力・抽出と同じく validation_errors に保存し、承認時に再検証する。
 func (s *Service) ImportCSV(ctx context.Context, resource string, r io.Reader) (*ImportResult, error) {
 	if _, ok := audit.ActorFrom(ctx); !ok {
@@ -44,19 +47,22 @@ func (s *Service) ImportCSV(ctx context.Context, resource string, r io.Reader) (
 	out := &ImportResult{JobID: newJobID(resource), Resource: resource, Total: len(rows)}
 	items := make([]*model.StagingItem, 0, len(rows))
 	for _, row := range rows {
-		found, err := s.existsInProduction(ctx, res, row)
+		op, targetID, payload, err := s.classifyRow(ctx, res, row)
 		if err != nil {
 			return nil, fmt.Errorf("check existing %s: %w", resource, err)
 		}
-		if found {
+		if op == "" {
 			out.Skipped++
 			continue
 		}
-		body, err := encodeObject(row)
+		body, err := encodeObject(payload)
 		if err != nil {
 			return nil, fmt.Errorf("encode %s row: %w", resource, err)
 		}
-		items = append(items, &model.StagingItem{JobID: out.JobID, Resource: resource, Operation: model.OpCreate, Extracted: body})
+		if op == model.OpUpdate {
+			out.Updated++
+		}
+		items = append(items, &model.StagingItem{JobID: out.JobID, Resource: resource, Operation: op, TargetID: targetID, Extracted: body})
 	}
 	if len(items) > 0 {
 		if err := s.SubmitBatch(ctx, items, nil); err != nil {
@@ -67,17 +73,46 @@ func (s *Service) ImportCSV(ctx context.Context, resource string, r io.Reader) (
 	return out, nil
 }
 
-// existsInProduction は、行が本番に既にあるか。業務 ID があればその ID で、なければ全項目の一致で見る。
-func (s *Service) existsInProduction(ctx context.Context, res *model.Resource, row map[string]any) (bool, error) {
+// classifyRow は、行を create / update のどれで登録するか決める。登録しない行（本番と同じ内容）は op が空。
+// update のとき payload は、業務 ID と、本番と値が違う項目だけ。
+func (s *Service) classifyRow(ctx context.Context, res *model.Resource, row map[string]any) (op string, targetID *uint64, payload map[string]any, err error) {
 	db := s.Conns.Read.WithContext(ctx)
 	if res.BusinessID == "" {
-		return repository.Records{}.ExistsRow(db, res, row)
+		found, err := repository.Records{}.ExistsRow(db, res, row)
+		if err != nil || found {
+			return "", nil, nil, err
+		}
+		return model.OpCreate, nil, row, nil
 	}
 	id, ok := row[res.BusinessID]
 	if !ok {
-		return false, nil // 業務 ID が空の行は、検証エラーとして登録する
+		return model.OpCreate, nil, row, nil // 業務 ID が空の行は、検証エラーとして登録する
 	}
-	return repository.Records{}.Exists(db, res, res.BusinessID, id, 0)
+	cur, err := repository.Records{}.FindBy(db, res, res.BusinessID, id)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	if cur == nil {
+		return model.OpCreate, nil, row, nil
+	}
+	payload = map[string]any{res.BusinessID: id}
+	for name, v := range row {
+		if name != res.BusinessID && !sameValue(cur.Values[name], v) {
+			payload[name] = v
+		}
+	}
+	if len(payload) == 1 {
+		return "", nil, nil, nil // 変更なし
+	}
+	return model.OpUpdate, &cur.ID, payload, nil
+}
+
+// sameValue は、本番の値と CSV の値（文字列または整数）が同じか。
+func sameValue(cur, v any) bool {
+	if n, ok := v.(int); ok {
+		v = int64(n)
+	}
+	return fmt.Sprint(cur) == fmt.Sprint(v)
 }
 
 func encodeObject(row map[string]any) (string, error) {

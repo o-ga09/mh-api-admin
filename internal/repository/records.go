@@ -190,6 +190,21 @@ func (Records) Exists(db *gorm.DB, res *model.Resource, field string, value any,
 	return n > 0, nil
 }
 
+// FindBy は、未削除の行のうち field = value の 1 行を返す。なければ nil（エラーではない）。
+func (r Records) FindBy(db *gorm.DB, res *model.Resource, field string, value any) (*model.Record, error) {
+	f, ok := res.Field(field)
+	if !ok {
+		return nil, fmt.Errorf("unknown field %q", field)
+	}
+	var rows []map[string]any
+	err := db.Table(res.Table).Select(r.columns(res)).Where("deleted_at IS NULL").Where("`"+f.Column+"` = ?", value).Order("id").Limit(1).Find(&rows).Error
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	rec := toRecord(res, rows[0])
+	return &rec, nil
+}
+
 // ExistsRow は、vals の全項目（API 名 → 値）が一致する未削除の行があるかを返す。
 // 業務 ID を持たない関連テーブルで、同じ行の二重登録を避けるために使う。vals が空なら false。
 func (Records) ExistsRow(db *gorm.DB, res *model.Resource, vals map[string]any) (bool, error) {

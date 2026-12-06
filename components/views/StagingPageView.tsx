@@ -1,5 +1,6 @@
 "use client";
 
+import { StagingJobBar } from "@/components/extract/StagingJobBar";
 import { StagingTable } from "@/components/extract/StagingTable";
 import { ApiErrorState } from "@/components/ui/ApiErrorState";
 import { ButtonLink } from "@/components/ui/Button";
@@ -14,17 +15,19 @@ import { useStagingList } from "@/lib/queries/staging";
 import { useClampPage } from "@/lib/use-clamp-page";
 
 const PAGE_SIZE = 20;
-export function StagingPageView({ status, page }: { status: StagingFilterKey; page: number }) {
+export function StagingPageView({ status, page, jobId }: { status: StagingFilterKey; page: number; jobId?: string }) {
   const filter = STAGING_FILTERS.find((f) => f.key === status) ?? STAGING_FILTERS[0];
-  const hrefFor = (s: string, p = 1) => `/staging?${new URLSearchParams({ status: s, page: String(Math.max(1, p)) })}`;
+  const hrefFor = (s: string, p = 1, job = jobId) => `/staging?${new URLSearchParams({ status: s, page: String(Math.max(1, p)), ...(job ? { jobId: job } : {}) })}`;
+  const clearHref = `/staging?${new URLSearchParams({ status: filter.key })}`;
 
-  const listed = useStagingList({ status: filter.key === "all" ? undefined : filter.key, page, pageSize: PAGE_SIZE });
+  const listed = useStagingList({ status: filter.key === "all" ? undefined : filter.key, page, pageSize: PAGE_SIZE, jobId });
   useClampPage(listed.data, page, (p) => hrefFor(filter.key, p));
 
   return (
     <Stack gap="lg">
       <PageHeader eyebrow="STAGING" emoji="📥" title="承認待ち" description="抽出結果は、ここで承認するまで本番 DB に入りません。承認すると、検証を再実行して本番テーブルに反映します。検証エラーの候補は承認できません。" />
       <Card flush>
+        {jobId ? <StagingJobBar jobId={jobId} clearHref={clearHref} pendingTotal={filter.key === "pending" ? (listed.data?.total ?? null) : null} /> : null}
         {listed.isError ? (
           <ApiErrorState error={listed.error} onRetry={() => listed.refetch()} retrying={listed.isFetching} />
         ) : !listed.data ? (
@@ -32,6 +35,7 @@ export function StagingPageView({ status, page }: { status: StagingFilterKey; pa
         ) : (
           <>
             <StagingTable
+              jobHref={(job) => hrefFor("pending", 1, job)}
               rows={listed.data.items.map(stagingView)}
               filterLabel={filter.label}
               filters={STAGING_FILTERS.map((f) => (

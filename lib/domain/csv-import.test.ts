@@ -20,13 +20,13 @@ describe("csvTooLarge", () => {
 
 describe("importSummary", () => {
   test("登録と既存スキップの件数を文にする", () => {
-    assert.equal(importSummary({ jobId: "j", resource: "skill", total: 7, submitted: 5, skipped: 2 }), "7 行のうち 5 件を承認待ちに登録しました（2 件は本番に既にあるため登録しませんでした）。");
+    assert.equal(importSummary({ jobId: "j", resource: "skill", total: 7, submitted: 5, skipped: 2 }), "7 行のうち 5 件を承認待ちに登録しました（2 件は本番に既に同じ内容があるため登録しませんでした）。");
   });
   test("スキップがなければ省く", () => {
     assert.equal(importSummary({ jobId: "j", resource: "skill", total: 3, submitted: 3, skipped: 0 }), "3 行のうち 3 件を承認待ちに登録しました。");
   });
   test("すべて既存なら登録なしと伝える", () => {
-    assert.equal(importSummary({ jobId: "j", resource: "skill", total: 2, submitted: 0, skipped: 2 }), "2 行はすべて本番に既にあるため、登録しませんでした。");
+    assert.equal(importSummary({ jobId: "j", resource: "skill", total: 2, submitted: 0, skipped: 2 }), "2 行はすべて本番に既に同じ内容があるため、登録しませんでした。");
   });
 });
 

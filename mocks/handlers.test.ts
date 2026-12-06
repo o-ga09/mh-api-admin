@@ -214,6 +214,14 @@ test("csv import: rows go to staging as pending, existing business ids are skipp
   const again = await api.importCsv("skill", csv);
   assert.deepEqual([again.submitted, again.skipped], [1, 2]);
 
+  // 値が違う行は、更新の候補として登録する
+  const changed = await api.importCsv("skill", "skill_id,name\ns-a,攻撃改\ns-b,防御\n");
+  assert.deepEqual([changed.submitted, changed.updated, changed.skipped], [1, 1, 1]);
+  const upd = (await api.listStaging({ jobId: changed.jobId })).items[0]!;
+  assert.deepEqual([upd.operation, upd.extracted], ["update", { skill_id: "s-a", name: "攻撃改" }]);
+  assert.equal((await api.approveStagingBatch({ jobId: changed.jobId })).approved, 1);
+  assert.equal((await api.listData("skill")).total, before + 2);
+
   await assert.rejects(api.importCsv("skill", "skill_id,nope\nx,y\n"), (e) => e instanceof ApiError && e.status === 422);
   await assert.rejects(api.importCsv("nope", csv), (e) => e instanceof ApiError && e.status === 400);
   await assert.rejects(api.approveStagingBatch({ jobId: "" }), (e) => e instanceof ApiError && e.status === 422);

@@ -8,6 +8,8 @@ CSV の行を、管理画面から承認待ち（ステージング）へ登録�
 2. 登録した候補は `pending` でステージングに入る（本番は変わらない）。登録ごとに**ジョブ**（`csv-<データ種別>-<日時>`）にまとまる
 3. 「このジョブをすべて承認」で、確認ダイアログの後に本番へ反映する。1 件ずつ検証・反映し、通らない候補は `pending` のまま残して一覧に出す。承認待ちの画面（`/staging`）から、1 件ずつ修正・承認・却下もできる
 
+承認待ちの画面は、`/staging?jobId=<ジョブ ID>` でジョブ（CSV 取り込み 1 回分）に絞り込める。一覧の各行のジョブ ID、または取り込み結果の「このジョブの承認待ちを見る」から入る。絞り込み中は、取り込み画面と同じ「このジョブをすべて承認」が使える。ほかの CSV の候補と混ざらない。一覧のヘッダのチェックボックスで、そのページの承認できる候補（検証エラーでないもの）を全選択できる。
+
 手入力の CRUD と違い、CSV は一度に大量の行を入れるため、抽出結果と同じステージング承認を挟む（[ADR-0004](adr/0004-vertex-ai-extraction-with-staging.md)）。
 
 ## CSV の形式
@@ -18,14 +20,12 @@ CSV の行を、管理画面から承認待ち（ステージング）へ登録�
 - 整数項目（`level` / `defense` など）は 10 進の整数。それ以外は文字列
 - 1 回で **5,000 行**・本文 **1 MiB** まで。超える場合はファイルを分ける
 
-## 既存の行の扱い（上書きしない）
+## 既存の行の扱い（更新）
 
-本番に同じ行がある行は登録しない（結果に「本番に既にあるため登録しませんでした」の件数で出る）。
+- 業務 ID を持つ種別（`skill_id` など。`GET /resources` の `businessId`）: その ID が本番にあれば、**値が違う項目だけ**を更新の候補（`operation: update`）として登録する。承認すると、その項目だけが本番に反映される（業務 ID は変更できない）。CSV に無い列・空のセルは更新しない（空にする更新はできない）。同じ内容なら登録しない
+- 業務 ID を持たない種別（`armor_skill` / `armor_required_item` / `weakness` / `ranking`）: 更新の対象を決められないため、CSV の行と全項目が一致する行が本番にあれば登録しない（更新はできない。データ管理の編集画面で行う）
 
-- 業務 ID を持つ種別（`skill_id` など。`GET /resources` の `businessId`）: その ID が本番にあれば既存
-- 業務 ID を持たない種別（`armor_skill` / `armor_required_item` / `weakness` / `ranking`）: CSV の行と全項目が一致する行が本番にあれば既存
-
-既存の行の更新（上書き）はできない。更新は、データ管理の編集画面で行う。
+結果には「うち N 件は既存の行の更新」「N 件は本番に既に同じ内容があるため登録しませんでした」と出る。
 
 ## 取り込みの順序
 
@@ -37,7 +37,7 @@ CSV の行を、管理画面から承認待ち（ステージング）へ登録�
 
 ## API
 
-- `POST /api/admin/import/csv`: CSV を登録する（`{ resource, csv }` → `{ jobId, resource, total, submitted, skipped }`）
+- `POST /api/admin/import/csv`: CSV を登録する（`{ resource, csv }` → `{ jobId, resource, total, submitted, updated, skipped }`）
 - `POST /api/admin/staging/approve-batch`: ジョブの一括承認（`{ jobId, afterId?, limit? }` → `{ approved, failed[], failedCount, lastId, hasMore }`）
 
 詳細は [openapi.yaml](api/openapi.yaml)。実装は `internal/csvimport`（CSV の解析）、`internal/staging`（`ImportCSV` / `ApproveJob`）、`internal/httpapi/handlers_import.go`、画面は `components/views/CsvImportView.tsx`。

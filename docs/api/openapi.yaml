@@ -503,7 +503,8 @@ paths:
         空のセルは「値なし」、整数項目は 10 進の整数。1 回で 5,000 行・本文 1 MiB まで。
         列の誤り・整数でない値・列数の違いがあれば、**1 件も登録せず** 422（行番号つき）を返す。
         必須・長さ・参照などの項目の検証は、手入力・抽出と同じく `validationErrors` に保存し、承認時に再検証する。
-        本番に同じ行がある行は登録しない（`skipped`）。業務 ID（`GET /resources` の `businessId`）を持つ種別はその ID で、持たない種別は全項目の一致で判定する。
+        業務 ID（`GET /resources` の `businessId`）を持つ種別は、その ID の行が本番にあれば、値が違う項目だけを `operation: update` の候補として登録する（`updated`）。同じ内容なら登録しない（`skipped`）。
+        業務 ID を持たない種別は、全項目が一致する行が本番にあれば登録しない（`skipped`。更新の対象を決められないため）。
       requestBody:
         required: true
         content:
@@ -526,8 +527,9 @@ paths:
                   jobId: { type: string, description: "`csv-<データ種別>-<日時>`" }
                   resource: { type: string }
                   total: { type: integer, description: CSV のデータ行数 }
-                  submitted: { type: integer, description: ステージングに登録した件数 }
-                  skipped: { type: integer, description: 本番に既にあるため登録しなかった件数 }
+                  submitted: { type: integer, description: ステージングに登録した件数（`updated` を含む） }
+                  updated: { type: integer, description: うち、本番の既存の行を更新する候補の件数 }
+                  skipped: { type: integer, description: 本番に既に同じ内容があるため登録しなかった件数 }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
