@@ -30,7 +30,7 @@ docs/
 4. [03-pre-implementation-checklist.md](03-pre-implementation-checklist.md): 実装前に確認すること
 5. [04-migrations.md](04-migrations.md): マイグレーション
 6. [06-mhdb-import.md](06-mhdb-import.md): MHDB Wilds データの CSV 化
-6. [99-open-questions.md](99-open-questions.md): 解決済みの論点の一覧（未解決なし）
+7. [99-open-questions.md](99-open-questions.md): 解決済みの論点の一覧（未解決なし）
 
 ## 関連リンク
 
