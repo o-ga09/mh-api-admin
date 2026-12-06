@@ -91,6 +91,7 @@ node scripts/e2e-api.mjs               # テスト用 DB に繋いだ API 付き
 | `mocks` | MSW のハンドラ（`handlers.ts`）と初期データ（`db.ts`）。`browser.ts` はブラウザの Service Worker（`public/mockServiceWorker.js`）用 |
 | `components/views` | データを取得する画面本体（クライアントコンポーネント）。`app/(admin)/**/page.tsx` は params / searchParams を読んで渡すだけ |
 | `app/api/proxy` | ブラウザ → 管理 API の中継（上記） |
+| `cmd/mhdb-import`, `internal/mhdb` | MHDB Wilds の抽出データを、CSV 取り込み用の CSV にするコマンド（[docs/06-mhdb-import.md](docs/06-mhdb-import.md)。データ・CSV はコミットしない） |
 
 ## 配色
 
