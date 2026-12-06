@@ -11,6 +11,8 @@ export interface ImportResult {
   resource: string;
   total: number;
   submitted: number;
+  /** submitted のうち、本番の既存の行を更新する候補 */
+  updated?: number;
   skipped: number;
 }
 
@@ -40,9 +42,10 @@ export function csvTooLarge(resource: string, csv: string): boolean {
 }
 
 export function importSummary(r: ImportResult): string {
-  if (r.submitted === 0 && r.skipped > 0) return `${r.total} 行はすべて本番に既にあるため、登録しませんでした。`;
-  const base = `${r.total} 行のうち ${r.submitted} 件を承認待ちに登録しました`;
-  return r.skipped > 0 ? `${base}（${r.skipped} 件は本番に既にあるため登録しませんでした）。` : `${base}。`;
+  if (r.submitted === 0 && r.skipped > 0) return `${r.total} 行はすべて本番に既に同じ内容があるため、登録しませんでした。`;
+  const updated = r.updated ?? 0;
+  const base = `${r.total} 行のうち ${r.submitted} 件を承認待ちに登録しました${updated > 0 ? `（うち ${updated} 件は既存の行の更新）` : ""}`;
+  return r.skipped > 0 ? `${base}（${r.skipped} 件は本番に既に同じ内容があるため登録しませんでした）。` : `${base}。`;
 }
 
 /** 途中で失敗したときの、そこまでの結果を持つ例外 */

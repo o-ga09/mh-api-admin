@@ -44,7 +44,7 @@ func TestImportCSV_RegistersPendingItems(t *testing.T) {
 	}
 }
 
-func TestImportCSV_SkipsExistingRows(t *testing.T) {
+func TestImportCSV_SkipsUnchangedRows(t *testing.T) {
 	s, data, _, ctx := setup(t)
 	if _, err := data.Create(ctx, "skill", map[string]any{"skill_id": "S1", "name": "既存", "description": "x"}); err != nil {
 		t.Fatal(err)
@@ -57,7 +57,7 @@ func TestImportCSV_SkipsExistingRows(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	skills, err := s.ImportCSV(ctx, "skill", strings.NewReader("skill_id,name\nS1,攻撃\nS2,防御\n"))
+	skills, err := s.ImportCSV(ctx, "skill", strings.NewReader("skill_id,name\nS1,既存\nS2,防御\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,6 +70,50 @@ func TestImportCSV_SkipsExistingRows(t *testing.T) {
 	}
 	if rel.Submitted != 1 || rel.Skipped != 1 {
 		t.Errorf("armor_skill result = %+v", rel)
+	}
+}
+
+func TestImportCSV_UpdatesExistingRows(t *testing.T) {
+	s, data, _, ctx := setup(t)
+	created, err := data.Create(ctx, "skill", map[string]any{"skill_id": "S1", "name": "旧名", "description": "説明"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := created.ID
+	got, err := s.ImportCSV(ctx, "skill", strings.NewReader("skill_id,name,description\nS1,新名,説明\nS2,新規,x\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Submitted != 2 || got.Updated != 1 || got.Skipped != 0 {
+		t.Fatalf("result = %+v", got)
+	}
+	page, err := s.List(ctx, repository.StagingQuery{JobID: got.JobID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := page.Items
+	var upd *model.StagingItem
+	for i := range items {
+		if items[i].Operation == model.OpUpdate {
+			upd = &items[i]
+		}
+	}
+	if upd == nil || upd.TargetID == nil || *upd.TargetID != id {
+		t.Fatalf("update item = %+v, want target %d", upd, id)
+	}
+	if strings.Contains(upd.Extracted, "description") {
+		t.Errorf("extracted = %s, 変更のない項目は含めない", upd.Extracted)
+	}
+	// 承認すると、本番の既存の行が更新される
+	if _, err := s.Approve(ctx, upd.ID); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := data.Get(ctx, "skill", id, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Values["name"] != "新名" {
+		t.Errorf("name = %v, want 新名", rec.Values["name"])
 	}
 }
 

@@ -330,6 +330,8 @@ export function createHandlers(store: MockStore = createMockStore(), base: strin
       const jobId = `csv-${t.key}-${now().replace(/\D/g, "").slice(0, 14)}`;
       let submitted = 0;
       let skipped = 0;
+      let updated = 0;
+      const bk = t.def.businessIdKey;
       for (const line of lines) {
         const payload: Record<string, FieldValue> = {};
         line.forEach((cell, i) => {
@@ -337,17 +339,29 @@ export function createHandlers(store: MockStore = createMockStore(), base: strin
           if (!f || cell === "") return;
           payload[f.key] = f.type === "number" ? Number(cell) : cell;
         });
-        if (duplicate(t.key, payload).length) {
-          skipped++;
-          continue;
+        // 業務 ID が本番にあれば、値が違う項目だけを更新の候補にする。同じ内容なら登録しない
+        const existing = bk && payload[bk] !== undefined ? store.rows[t.key].find((r) => r.values[bk] === payload[bk]) : undefined;
+        let operation: "create" | "update" = "create";
+        let targetId: number | null = null;
+        let body = payload;
+        if (existing) {
+          const changed = Object.entries(payload).filter(([k, v]) => k !== bk && existing.values[k] !== v);
+          if (changed.length === 0) {
+            skipped++;
+            continue;
+          }
+          operation = "update";
+          targetId = existing.id;
+          body = { [bk!]: payload[bk!]!, ...Object.fromEntries(changed) };
+          updated++;
         }
         store.staging.unshift({
-          id: id(), jobId, mediaId: null, resource: t.key, operation: "create", targetId: null, extracted: payload, corrected: null, payload,
-          validationErrors: validateValues(t.def.fields, payload, "create"), status: "pending", rejectReason: null, reviewedBy: null, reviewedAt: null, appliedId: null, createdAt: now(),
+          id: id(), jobId, mediaId: null, resource: t.key, operation, targetId, extracted: body, corrected: null, payload: body,
+          validationErrors: validateValues(t.def.fields, body, operation), status: "pending", rejectReason: null, reviewedBy: null, reviewedAt: null, appliedId: null, createdAt: now(),
         });
         submitted++;
       }
-      return HttpResponse.json({ jobId, resource: t.key, total: lines.length, submitted, skipped }, { status: 201 });
+      return HttpResponse.json({ jobId, resource: t.key, total: lines.length, submitted, updated, skipped }, { status: 201 });
     }),
     http.post(url("/staging/:id/reject"), async ({ request, params }) => {
       const s = store.staging.find((x) => x.id === Number(params.id));

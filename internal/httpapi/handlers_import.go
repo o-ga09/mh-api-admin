@@ -17,6 +17,7 @@ type importResultDTO struct {
 	Resource  string `json:"resource"`
 	Total     int    `json:"total"`
 	Submitted int    `json:"submitted"`
+	Updated   int    `json:"updated"`
 	Skipped   int    `json:"skipped"`
 }
 
@@ -31,7 +32,7 @@ func (s *Server) ImportCSV(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
-	return c.JSON(http.StatusCreated, importResultDTO{JobID: res.JobID, Resource: res.Resource, Total: res.Total, Submitted: res.Submitted, Skipped: res.Skipped})
+	return c.JSON(http.StatusCreated, importResultDTO{JobID: res.JobID, Resource: res.Resource, Total: res.Total, Submitted: res.Submitted, Updated: res.Updated, Skipped: res.Skipped})
 }
 
 type approveBatchParams struct {

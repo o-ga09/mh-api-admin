@@ -54,6 +54,7 @@ export const ImportResultSchema = z.object({
   resource: z.string(),
   total: z.number().int(),
   submitted: z.number().int(),
+  updated: z.number().int().default(0),
   skipped: z.number().int(),
 });
 
