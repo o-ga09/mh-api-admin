@@ -1,11 +1,12 @@
 "use client";
 
 import { CircleCheck, FileUp, ListChecks, TriangleAlert } from "lucide-react";
-import { useState, type ChangeEvent } from "react";
+import { useState } from "react";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/Dialog";
-import { Field, Input, Select } from "@/components/ui/Form";
+import { CSV_KINDS, FileDropzone } from "@/components/ui/FileDropzone";
+import { Field, Select } from "@/components/ui/Form";
 import { Cluster, Stack, Text } from "@/components/ui/Layout";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Notice } from "@/components/ui/States";
@@ -31,8 +32,8 @@ export function CsvImportView() {
   const approve = useApproveJob();
   const result = importCsv.data;
 
-  async function pick(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+  async function pick(files: File[]) {
+    const file = files[0];
     setPicked(null);
     setFileError(null);
     importCsv.reset();
@@ -83,9 +84,8 @@ export function CsvImportView() {
               {TABLES.map((t) => <option key={t.key} value={t.key}>{t.label}（{t.key}）</option>)}
             </Select>
           </Field>
-          <Field label="CSV ファイル" htmlFor="csv-file" help="UTF-8。1 行目は項目名（API 名）のヘッダ、空のセルは値なし。1 回で 5,000 行・1 MiB まで。" error={fileError ?? undefined}>
-            <Input id="csv-file" type="file" accept=".csv,text/csv" onChange={pick} invalid={fileError !== null} />
-          </Field>
+          <FileDropzone key={resource} kinds={CSV_KINDS} multiple={false} inputLabel="CSV ファイル" onChange={pick} />
+          {fileError ? <Text tone="danger" small>{fileError}</Text> : null}
           <Cluster>
             <Button
               variant="brand"

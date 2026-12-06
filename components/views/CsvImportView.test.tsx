@@ -52,4 +52,21 @@ describe("CsvImportView", () => {
     const failures = screen.getByRole("list", { name: "承認できなかった候補" });
     expect(within(failures).getAllByRole("listitem")).toHaveLength(1);
   });
+
+  test("データ種別を変えると、選んだファイルの表示と登録対象をリセットする", async () => {
+    renderWithQuery(<CsvImportView />);
+    await screen.findByRole("heading", { name: "CSV 取り込み" });
+    fireEvent.change(screen.getByLabelText("CSV ファイル"), { target: { files: [csvFile("skill_id,name\ns1,a\n")] } });
+    await screen.findByRole("list", { name: "選択したファイル" });
+    fireEvent.change(screen.getByLabelText("データ種別"), { target: { value: "item" } });
+    expect(screen.queryByRole("list", { name: "選択したファイル" })).toBeNull();
+    expect((screen.getByRole("button", { name: "承認待ちに登録" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test("CSV 以外のファイルは受け付けない", async () => {
+    renderWithQuery(<CsvImportView />);
+    await screen.findByRole("heading", { name: "CSV 取り込み" });
+    fireEvent.change(screen.getByLabelText("CSV ファイル"), { target: { files: [new File(["x"], "photo.png", { type: "image/png" })] } });
+    expect(screen.queryByRole("list", { name: "選択したファイル" })).toBeNull();
+  });
 });
