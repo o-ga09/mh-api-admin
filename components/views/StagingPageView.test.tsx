@@ -27,4 +27,25 @@ describe("StagingPageView", () => {
     fireEvent.click(within(rejectDialog).getByRole("button", { name: "却下する" }));
     await screen.findByText("1 件を却下しました");
   });
+
+  test("全選択で承認できる候補だけを選び、もう一度押すと外れる", async () => {
+    renderWithQuery(<StagingPageView status="pending" page={1} />);
+    await screen.findByText("リオレウス亜種");
+
+    const all = screen.getByLabelText("このページの承認できる候補をすべて選択") as HTMLInputElement;
+    fireEvent.click(all);
+    expect((screen.getByLabelText("リオレウス亜種 を選択") as HTMLInputElement).checked).toBe(true);
+    // 検証エラーの候補は選べない
+    expect(screen.queryByLabelText("飛竜種 を選択")).toBeNull();
+    expect(screen.queryByText("0 件選択中")).toBeNull();
+    fireEvent.click(all);
+    expect(screen.getByText("0 件選択中")).toBeTruthy();
+  });
+
+  test("jobId で絞り込むと、そのジョブをすべて承認する操作が出る", async () => {
+    renderWithQuery(<StagingPageView status="pending" page={1} jobId="job-x" />);
+    await screen.findByText(/で絞り込み中/);
+    expect(screen.getByRole("button", { name: "このジョブをすべて承認" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "絞り込みを解除" }).getAttribute("href")).toBe("/staging?status=pending");
+  });
 });

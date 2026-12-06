@@ -1,5 +1,5 @@
 import { Search, TriangleAlert } from "lucide-react";
-import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+import type { ComponentProps, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
 import { cx } from "@/lib/cx";
 import { VisuallyHidden } from "./Layout";
 import styles from "./Form.module.css";
@@ -77,6 +77,6 @@ export function Switch({ checked, onChange, label, disabled }: { checked: boolea
   );
 }
 
-export function Checkbox({ className, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, "type">) {
+export function Checkbox({ className, ...rest }: Omit<ComponentProps<"input">, "type">) {
   return <input type="checkbox" className={cx(styles.check, className)} {...rest} />;
 }

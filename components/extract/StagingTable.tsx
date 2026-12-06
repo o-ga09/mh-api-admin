@@ -31,9 +31,11 @@ interface Props {
   filterLabel: string;
   /** 状態の絞り込み（サーバー側で作ったリンク） */
   filters: ReactNode;
+  /** ジョブ ID から、そのジョブで絞り込んだ一覧へのリンクを作る */
+  jobHref: (jobId: string) => string;
 }
 
-export function StagingTable({ rows, filterLabel, filters }: Props) {
+export function StagingTable({ rows, filterLabel, filters, jobHref }: Props) {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [pending, setPending] = useState<null | { action: Action; ids: number[] }>(null);
   const [reason, setReason] = useState("");
@@ -44,6 +46,10 @@ export function StagingTable({ rows, filterLabel, filters }: Props) {
   const statusOf = (v: StagingView) => v.item.status;
   const blocked = (v: StagingView) => v.errors.length > 0;
   const toggle = (id: number) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const selectable = rows.filter((r) => statusOf(r) === "pending" && !blocked(r)).map((r) => r.item.id);
+  const selectedCount = selectable.filter((id) => selected.has(id)).length;
+  const allSelected = selectable.length > 0 && selectedCount === selectable.length;
+  const toggleAll = () => setSelected((s) => { const n = new Set(s); for (const id of selectable) { if (allSelected) n.delete(id); else n.add(id); } return n; });
   const ask = (action: Action, ids: number[]) => { setNotice(null); setReason(""); setPending({ action, ids }); };
   const targets = pending ? rows.filter((r) => pending.ids.includes(r.item.id)) : [];
 
@@ -82,8 +88,8 @@ export function StagingTable({ rows, filterLabel, filters }: Props) {
           rows={rows}
           rowKey={(r) => r.item.id}
           columns={[
-            { key: "sel", width: "2.5rem", header: <VisuallyHidden>選択</VisuallyHidden>, cell: (r) => (statusOf(r) === "pending" && !blocked(r) ? <Checkbox aria-label={`${r.label} を選択`} checked={selected.has(r.item.id)} onChange={() => toggle(r.item.id)} /> : null) },
-            { key: "item", header: "候補", cell: (r) => (<><Link href={`/extract/jobs/${r.item.jobId}`}><Text bold>{r.label}</Text></Link><div className={styles.sub}>{r.tableLabel}{r.item.operation === "update" ? `（更新 #${r.item.targetId}）` : ""} ・ <Text mono>{r.item.jobId}</Text></div></>) },
+            { key: "sel", width: "2.5rem", header: <Checkbox aria-label="このページの承認できる候補をすべて選択" disabled={selectable.length === 0} checked={allSelected} ref={(el) => { if (el) el.indeterminate = selectedCount > 0 && !allSelected; }} onChange={toggleAll} />, cell: (r) => (statusOf(r) === "pending" && !blocked(r) ? <Checkbox aria-label={`${r.label} を選択`} checked={selected.has(r.item.id)} onChange={() => toggle(r.item.id)} /> : null) },
+            { key: "item", header: "候補", cell: (r) => (<><Link href={`/extract/jobs/${r.item.jobId}`}><Text bold>{r.label}</Text></Link><div className={styles.sub}>{r.tableLabel}{r.item.operation === "update" ? `（更新 #${r.item.targetId}）` : ""} ・ <Link href={jobHref(r.item.jobId)} aria-label={`ジョブ ${r.item.jobId} で絞り込む`}><Text mono>{r.item.jobId}</Text></Link></div></>) },
             { key: "val", header: "検証", cell: (r) => (<><StatusBadge status={VALIDATION[blocked(r) ? "error" : "ok"].kind} label={VALIDATION[blocked(r) ? "error" : "ok"].label} />{r.errors.length ? <ul className={styles.msgs}>{r.errors.map((m) => <li key={`${m.field}-${m.message}`}>{m.field}: {m.message}</li>)}</ul> : null}</>) },
             { key: "st", header: "状態", cell: (r) => (<><StatusBadge status={STAGING_STATUS[statusOf(r)].kind} label={STAGING_STATUS[statusOf(r)].label} />{statusOf(r) === "rejected" && r.item.rejectReason ? <div className={styles.sub}>理由: {r.item.rejectReason}</div> : null}{r.item.reviewedBy ? <div className={styles.sub}>{r.item.reviewedBy} ・ {formatDateTime(r.item.reviewedAt)}</div> : null}</>) },
             { key: "at", header: "作成", cell: (r) => <Text tone="muted">{formatDateTime(r.item.createdAt)}</Text> },
