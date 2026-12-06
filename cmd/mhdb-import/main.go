@@ -1,53 +1,45 @@
-// Command mhdb-import は、MHDB Wilds の抽出データ（LartTyler/mhdb-wilds-data の output/merged）を、
-// 管理画面のステージングへ pending で登録する。本番テーブルには書かない（承認は管理画面で行う）。
+// Command mhdb-import は、MHDB Wilds の抽出データ（LartTyler/mhdb-wilds-data の output/merged）を読み、
+// 管理画面の CSV 取り込み用に、データ種別ごとの CSV（skill.csv など）を書き出す。DB には接続しない。
 //
-// 出典データはカプコンの著作物なので、このリポジトリにはコミットしない。手元に取得したディレクトリを指定する。
+// 出典データと、そこから作った CSV はカプコンの著作物なので、このリポジトリにはコミットしない。
+// 手元に取得したディレクトリを指定し、CSV はリポジトリの外へ出力する。
+// 作った CSV は、管理画面の「CSV 取り込み」から登録する（docs/06-mhdb-import.md）。
 //
 //	go run ./cmd/mhdb-import -dir /path/to/mhdb-wilds-data/output/merged -dry-run
-//	go run ./cmd/mhdb-import -dir /path/to/mhdb-wilds-data/output/merged -job-id mhdb-<取得したコミット SHA>
-//
-// 登録には DB の環境変数（internal/config）が要る。-dry-run は DB に接続しない。
+//	go run ./cmd/mhdb-import -dir /path/to/mhdb-wilds-data/output/merged -out /path/to/csv
 package main
 
 import (
-	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
-	"os/signal"
 	"sort"
-	"syscall"
 
-	"github.com/o-ga09/mh-api-admin/internal/app"
-	"github.com/o-ga09/mh-api-admin/internal/config"
 	"github.com/o-ga09/mh-api-admin/internal/mhdb"
 )
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	if err := run(ctx, os.Args[1:], os.Stdout); err != nil {
+	if err := run(os.Args[1:], os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "mhdb-import:", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, args []string, out io.Writer) error {
+func run(args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("mhdb-import", flag.ContinueOnError)
 	dir := fs.String("dir", "", "output/merged に相当するディレクトリ（必須）")
-	jobID := fs.String("job-id", "", "ステージングのジョブ ID（取り込みで必須。取得元のコミット SHA を含めると追跡しやすい）")
-	dryRun := fs.Bool("dry-run", false, "変換だけ行い、件数と警告を表示する（DB に接続しない）")
+	outDir := fs.String("out", "", "CSV の出力先ディレクトリ（既存のファイルは上書きしない。-dry-run でなければ必須）")
+	dryRun := fs.Bool("dry-run", false, "変換だけ行い、件数と警告を表示する（ファイルは書かない）")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *dir == "" {
 		return errors.New("-dir is required")
 	}
-	if !*dryRun && *jobID == "" {
-		return errors.New("-job-id is required (or use -dry-run)")
+	if !*dryRun && *outDir == "" {
+		return errors.New("-out is required (or use -dry-run)")
 	}
 
 	src, err := mhdb.Load(os.DirFS(*dir))
@@ -55,30 +47,21 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	res := mhdb.Convert(src)
-	printCounts(out, "変換した件数", countByResource(res.Records))
 	for _, w := range res.Warnings {
 		fmt.Fprintln(out, "warning:", w)
 	}
 	if *dryRun {
+		printCounts(out, "変換した件数", countByResource(res.Records))
 		return nil
 	}
-
-	cfg, err := config.LoadEnv()
-	if err != nil {
-		return fmt.Errorf("load config: %w", err)
+	if err := os.MkdirAll(*outDir, 0o750); err != nil {
+		return fmt.Errorf("create output dir: %w", err)
 	}
-	a, err := app.New(cfg, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	counts, err := mhdb.WriteDir(*outDir, res.Records)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = a.Close() }()
-
-	rep, err := (&mhdb.Importer{Staging: a.Staging, Conns: a.Conns}).Run(ctx, res.Records, *jobID)
-	if err != nil {
-		return err
-	}
-	printCounts(out, "ステージングに登録した件数（pending）", rep.Submitted)
-	printCounts(out, "本番に既にあるため取り込まなかった件数", rep.Existing)
+	printCounts(out, "CSV に書いた件数（"+*outDir+"）", counts)
 	return nil
 }
 
