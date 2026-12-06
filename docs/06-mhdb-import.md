@@ -2,7 +2,7 @@
 
 MHDB Wilds の抽出データ（[LartTyler/mhdb-wilds-data](https://github.com/LartTyler/mhdb-wilds-data) の `output/merged`）から、管理画面の CSV 取り込み用の CSV を作るコマンド `mhdb-import` の使い方と、方針。
 
-コマンドは **CSV を作るところまで**。DB には接続しない。作った CSV は、アプリ本体の「CSV 取り込み」（ステージングへ pending で登録 → 一括承認）で登録する。
+コマンドは **CSV を作るところまで**。DB には接続しない。作った CSV は、アプリ本体の「CSV 取り込み」（ステージングへ pending で登録 → 一括承認）で登録する。取り込み側の仕様（既存行の扱い、承認の順序、一括承認）は [07-csv-import.md](07-csv-import.md)（別 PR で追加）。
 
 ## 権利と方針
 
@@ -33,7 +33,7 @@ go run ./cmd/mhdb-import -dir /path/to/mhdb-wilds-data/output/merged -out /path/
 
 ## CSV の形式
 
-アプリ本体の CSV 取り込みが読む形式。種別ごとに 1 ファイル。
+アプリ本体の CSV 取り込みが読む形式（正は 07-csv-import.md）。種別ごとに 1 ファイル。
 
 - 文字コードは UTF-8（BOM なし）、区切りはカンマ、改行は LF（セル内の改行は引用符で囲む。RFC 4180）
 - 1 行目はヘッダで、**API 名**（`internal/model/definitions.go` の項目名。`rarity` / `sharpness` など、MH-API の列名の誤字ではない）。コマンドは項目定義の全項目を定義の順に書く
