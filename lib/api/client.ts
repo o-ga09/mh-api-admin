@@ -2,10 +2,12 @@ import type { z } from "zod";
 import { ApiError, ApiNetworkError, ApiResponseError } from "./errors.ts";
 import {
   ApiErrorBody,
+  ApproveBatchSchema,
   AuditPageSchema,
   ExtractionJobPageSchema,
   ExtractionJobSchema,
   HealthSchema,
+  ImportResultSchema,
   MediaPageSchema,
   RecordPageSchema,
   RecordSchema,
@@ -53,6 +55,13 @@ export interface CreateStagingInput {
   targetId?: number;
   mediaId?: number | null;
   extracted: Record<string, unknown>;
+}
+
+export interface ApproveBatchInput {
+  jobId: string;
+  /** この id より後の候補から処理する（前回の応答の lastId） */
+  afterId?: number;
+  limit?: number;
 }
 
 export interface ListJobsParams {
@@ -170,6 +179,17 @@ export class AdminApiClient {
   }
   rejectStaging(id: number, reason?: string) {
     return this.request(`POST /staging/${id}/reject`, StagingItemSchema, `/staging/${seg(id)}/reject`, jsonInit("POST", reason ? { reason } : {}));
+  }
+
+  /** ジョブの承認待ちを、afterId より後から最大 limit 件まとめて承認する。hasMore が偽になるまで、lastId を afterId に渡して繰り返す */
+  approveStagingBatch(input: ApproveBatchInput) {
+    return this.request("POST /staging/approve-batch", ApproveBatchSchema, "/staging/approve-batch", jsonInit("POST", input));
+  }
+
+  // ---- CSV 取り込み ----
+  /** CSV の行をステージングへ pending で登録する（本番には入らない） */
+  importCsv(resource: string, csv: string) {
+    return this.request("POST /import/csv", ImportResultSchema, "/import/csv", jsonInit("POST", { resource, csv }));
   }
 
   // ---- 監査ログ ----

@@ -190,3 +190,31 @@ test("extraction events (SSE): a failing job sends failed with the reason", asyn
   assert.equal(events.at(-1)!.name, "failed");
   assert.match(String(events.at(-1)!.data.failureReason), /クォータ/);
 });
+
+test("csv import: rows go to staging as pending, existing business ids are skipped, bad headers are 422, approve-batch approves in chunks", async () => {
+  const before = (await api.listData("skill")).total;
+  const csv = "skill_id,name,description\ns-a,攻撃,説明\ns-b,防御,\ns-c,," + "\n";
+  const r = await api.importCsv("skill", csv);
+  assert.deepEqual([r.total, r.submitted, r.skipped], [3, 3, 0]);
+  assert.match(r.jobId, /^csv-skill-/);
+  // 承認するまで本番には入らない
+  assert.equal((await api.listData("skill")).total, before);
+  assert.equal((await api.listStaging({ jobId: r.jobId, status: "pending" })).total, 3);
+
+  // 2 件ずつ。名前が空の 1 件は検証で失敗し、pending のまま残る
+  const first = await api.approveStagingBatch({ jobId: r.jobId, limit: 2 });
+  assert.deepEqual([first.approved, first.failedCount, first.hasMore], [2, 0, true]);
+  const second = await api.approveStagingBatch({ jobId: r.jobId, afterId: first.lastId, limit: 2 });
+  assert.deepEqual([second.approved, second.failedCount, second.hasMore], [0, 1, false]);
+  assert.equal(second.failed[0]!.message.includes("name"), true);
+  assert.equal((await api.listData("skill")).total, before + 2);
+  assert.equal((await api.listStaging({ jobId: r.jobId, status: "pending" })).total, 1);
+
+  // 同じ CSV をもう一度: 本番にある 2 件は取り込まない
+  const again = await api.importCsv("skill", csv);
+  assert.deepEqual([again.submitted, again.skipped], [1, 2]);
+
+  await assert.rejects(api.importCsv("skill", "skill_id,nope\nx,y\n"), (e) => e instanceof ApiError && e.status === 422);
+  await assert.rejects(api.importCsv("nope", csv), (e) => e instanceof ApiError && e.status === 400);
+  await assert.rejects(api.approveStagingBatch({ jobId: "" }), (e) => e instanceof ApiError && e.status === 422);
+});

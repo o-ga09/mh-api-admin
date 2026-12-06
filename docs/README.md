@@ -14,6 +14,7 @@ docs/
 ├── 03-pre-implementation-checklist.md  実装前に確認する事実のチェックリスト
 ├── 04-migrations.md       マイグレーション（本番のテーブルは MH-API の PR で管理。テストは AutoMigrate、GRANT）
 ├── 99-open-questions.md   未解決事項（現在なし）と解決済みの一覧
+├── 07-csv-import.md       CSV 取り込み（CSV の形式、既存行の扱い、取り込み・承認の順序、一括承認）
 ├── api/                   管理画面 API の仕様（openapi.yaml）と実装の構成（README.md）
 ├── screenshots/          画面のスクリーンショット（`node scripts/screenshots.mjs` で生成）
 └── adr/                   設計判断の記録（MADR 4.0。0001 は 0008 に、0007 は 0009 に置き換えられた）

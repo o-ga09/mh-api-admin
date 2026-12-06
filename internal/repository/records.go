@@ -190,6 +190,27 @@ func (Records) Exists(db *gorm.DB, res *model.Resource, field string, value any,
 	return n > 0, nil
 }
 
+// ExistsRow は、vals の全項目（API 名 → 値）が一致する未削除の行があるかを返す。
+// 業務 ID を持たない関連テーブルで、同じ行の二重登録を避けるために使う。vals が空なら false。
+func (Records) ExistsRow(db *gorm.DB, res *model.Resource, vals map[string]any) (bool, error) {
+	if len(vals) == 0 {
+		return false, nil
+	}
+	tx := db.Table(res.Table).Where("deleted_at IS NULL")
+	for name, v := range vals {
+		f, ok := res.Field(name)
+		if !ok {
+			return false, fmt.Errorf("unknown field %q", name)
+		}
+		tx = tx.Where("`"+f.Column+"` = ?", v)
+	}
+	var n int64
+	if err := tx.Limit(1).Count(&n).Error; err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
 func toRecord(res *model.Resource, row map[string]any) model.Record {
 	rec := model.Record{Values: make(map[string]any, len(res.Fields))}
 	if v, ok := asInt64(row["id"]); ok {

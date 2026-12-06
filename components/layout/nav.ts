@@ -1,4 +1,4 @@
-import { Database, HeartPulse, History, LayoutDashboard, ListChecks, ScanSearch, Upload, type LucideIcon } from "lucide-react";
+import { Database, FileUp, HeartPulse, History, LayoutDashboard, ListChecks, ScanSearch, Upload, type LucideIcon } from "lucide-react";
 
 export interface NavItem {
   href: string;
@@ -17,7 +17,13 @@ export interface NavSection {
 
 export const NAV: NavSection[] = [
   { label: "MAIN", items: [{ href: "/", label: "ダッシュボード", icon: LayoutDashboard }] },
-  { label: "DATA", items: [{ href: "/data", label: "データ管理", icon: Database, prefix: true }] },
+  {
+    label: "DATA",
+    items: [
+      { href: "/data", label: "データ管理", icon: Database, prefix: true },
+      { href: "/import", label: "CSV 取り込み", icon: FileUp },
+    ],
+  },
   {
     label: "EXTRACT",
     items: [

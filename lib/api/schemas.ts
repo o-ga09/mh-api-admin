@@ -48,6 +48,24 @@ export const StagingItemSchema = z.object({
 
 export const StagingPageSchema = pageOf(StagingItemSchema);
 
+/** POST /import/csv の応答 */
+export const ImportResultSchema = z.object({
+  jobId: z.string(),
+  resource: z.string(),
+  total: z.number().int(),
+  submitted: z.number().int(),
+  skipped: z.number().int(),
+});
+
+/** POST /staging/approve-batch の応答 */
+export const ApproveBatchSchema = z.object({
+  approved: z.number().int(),
+  failed: z.array(z.object({ id: z.number().int(), message: z.string() })).nullish().transform((v) => v ?? []),
+  failedCount: z.number().int(),
+  lastId: z.number().int(),
+  hasMore: z.boolean(),
+});
+
 export const AuditEntrySchema = z.object({
   id: z.number().int(),
   at: z.string(),
