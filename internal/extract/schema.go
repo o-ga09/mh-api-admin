@@ -85,6 +85,24 @@ func WithTimestamp(schema map[string]any) map[string]any {
 // TimestampInstruction は WithTimestamp とセットで Instruction に足す指示。
 const TimestampInstruction = "\n- 候補ごとに、その情報が映っている動画内の位置（秒）を " + TimestampField + " に入れる。動画の先頭から順に、見つけた順に出力する"
 
+// WithBBox は各候補へ対象パネルの正規化バウンディングボックス（BBoxField）を任意出力させるスキーマにして返す。
+// 画面の ROI ハイライト・サムネイル自動クロップに使い、候補の項目ではない（Parse が取り除く）。
+// gemini-4-hydrogen の配列制約 400 を避けるため minItems/maxItems は付けない。
+func WithBBox(schema map[string]any) map[string]any {
+	cands := schema["properties"].(map[string]any)["candidates"].(map[string]any)
+	item := cands["items"].(map[string]any)
+	props := item["properties"].(map[string]any)
+	props[BBoxField] = map[string]any{
+		"type":        "array",
+		"items":       map[string]any{"type": "integer"},
+		"description": "この候補の詳細パネルが映っている領域の正規化座標 [ymin, xmin, ymax, xmax]（各 0〜1000 の整数）。特定できなければ出力しない",
+	}
+	return schema
+}
+
+// BBoxInstruction は WithBBox とセットで Instruction に足す指示。
+const BBoxInstruction = "\n- 候補ごとに、その詳細パネル・カードが画面上で占める領域を [ymin, xmin, ymax, xmax]（0〜1000 の整数 4 つ）で " + BBoxField + " に入れる（分からなければ省略可）"
+
 // Instruction はモデルへのシステム指示。
 func Instruction(res *model.Resource) string {
 	return "あなたはゲーム「モンスターハンター」のデータベースを整備する担当です。" +
@@ -141,6 +159,7 @@ func Parse(text string) ([]map[string]any, error) {
 			return nil, fmt.Errorf("candidate %d is not an object", i)
 		}
 		delete(m, TimestampField)
+		delete(m, BBoxField)
 		cands = append(cands, m)
 	}
 	return cands, nil

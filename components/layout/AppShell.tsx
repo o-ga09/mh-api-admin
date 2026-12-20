@@ -1,9 +1,10 @@
 "use client";
 
-import { Menu, X } from "lucide-react";
+import { Menu, ScanSearch, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
+import { ExtractReaderModal } from "@/components/extract/reader/ExtractReaderModal";
 import { Button } from "@/components/ui/Button";
 import { usePendingCount } from "@/lib/queries/staging";
 import { NAV } from "./nav";
@@ -38,6 +39,7 @@ function CountBadge() {
 export function AppShell({ children, user, signOutAction, dataTables }: Props) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const [readerOpen, setReaderOpen] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -65,6 +67,17 @@ export function AppShell({ children, user, signOutAction, dataTables }: Props) {
           </Button>
         </div>
         <nav className={styles.nav} aria-label="メイン">
+          <Button
+            variant="brand"
+            size="sm"
+            leadingIcon={<ScanSearch size={16} />}
+            onClick={() => {
+              close();
+              setReaderOpen(true);
+            }}
+          >
+            動画・画像から読み取る
+          </Button>
           {NAV.map((section) => (
             <div key={section.label}>
               <p className={styles.sectionLabel}>{section.label}</p>
@@ -124,6 +137,7 @@ export function AppShell({ children, user, signOutAction, dataTables }: Props) {
           {children}
         </main>
       </div>
+      <ExtractReaderModal open={readerOpen} onClose={() => setReaderOpen(false)} />
     </div>
   );
 }

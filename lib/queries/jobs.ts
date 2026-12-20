@@ -2,7 +2,7 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import type { CreateJobInput, ListJobsParams } from "../api/client.ts";
+import type { ClassifyMediaInput, CreateJobInput, ListJobsParams } from "../api/client.ts";
 import { jobRefetchInterval } from "../domain/job-view.ts";
 import { adminApi } from "./client.ts";
 import { keys } from "./keys.ts";
@@ -39,9 +39,18 @@ export function useCreateJob() {
   return useMutation({ mutationFn: (input: CreateJobInput) => adminApi.createJob(input), onSuccess: invalidate });
 }
 
+export function useClassifyMedia() {
+  return useMutation({ mutationFn: (input: ClassifyMediaInput) => adminApi.classifyMedia(input) });
+}
+
 export function useRetryJob() {
   const invalidate = useInvalidateJobs();
   return useMutation({ mutationFn: (id: number) => adminApi.retryJob(id), onSuccess: invalidate });
+}
+
+export function useCancelJob() {
+  const invalidate = useInvalidateJobs();
+  return useMutation({ mutationFn: (id: number) => adminApi.cancelJob(id), onSuccess: invalidate });
 }
 
 /**

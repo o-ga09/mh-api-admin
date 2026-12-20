@@ -8,6 +8,7 @@ import (
 
 func TestParsePartial(t *testing.T) {
 	f := func(v float64) *float64 { return &v }
+	box := func(a, b, c, d int) *[4]int { v := [4]int{a, b, c, d}; return &v }
 	tests := []struct {
 		name string
 		in   string
@@ -26,6 +27,12 @@ func TestParsePartial(t *testing.T) {
 			[]PartialCandidate{
 				{Fields: map[string]any{"name": "a"}, Closed: true, Sec: f(1.5)},
 				{Fields: map[string]any{"name": "b"}},
+			}},
+		{"bbox の読み取りと不正値の無視", `{"candidates":[{"name":"a","bbox":[80,560,920,950],"timestampSec":2.0},{"name":"b","bbox":[900,100,100,200]},{"name":"c","bbox":[10,20`,
+			[]PartialCandidate{
+				{Fields: map[string]any{"name": "a"}, Closed: true, Sec: f(2.0), BBox: box(80, 560, 920, 950)},
+				{Fields: map[string]any{"name": "b"}, Closed: true},
+				{Fields: map[string]any{"name": "c"}},
 			}},
 		{"エスケープ", `{"candidates":[{"name":"a\"b","x":1}]}`,
 			[]PartialCandidate{{Fields: map[string]any{"name": `a"b`, "x": jn("1")}, Closed: true}}},

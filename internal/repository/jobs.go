@@ -163,6 +163,16 @@ func (j Jobs) Retry(tx *gorm.DB, id uint64, now time.Time) (bool, error) {
 	return res.RowsAffected == 1, res.Error
 }
 
+// Cancel は待機中または抽出中のジョブを中止（失敗扱い・途中状態破棄）にする。
+// 既に完了・失敗していれば false。progress_at も進めて SSE が即座に終了イベントを送れるようにする。
+func (j Jobs) Cancel(tx *gorm.DB, id uint64, reason string, now time.Time) (bool, error) {
+	res := tx.Table(j.Table).Where("id = ? AND status IN ?", id, []string{model.JobUploaded, model.JobExtracting}).Updates(map[string]any{
+		"status": model.JobFailed, "failure_reason": reason, "partial_result": nil,
+		"heartbeat_at": nil, "finished_at": now, "progress_at": now, "updated_at": now,
+	})
+	return res.RowsAffected == 1, res.Error
+}
+
 // StagingCounts は job_id（ジョブ id の 10 進文字列）ごと・状態ごとのステージングの件数。
 type StagingCounts map[string]map[string]int
 

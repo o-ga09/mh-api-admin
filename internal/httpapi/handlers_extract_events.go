@@ -25,6 +25,7 @@ type candidateEventDTO struct {
 	Fields map[string]any `json:"fields"`
 	Closed bool           `json:"closed"`
 	Sec    *float64       `json:"sec"`
+	BBox   *[4]int        `json:"bbox"`
 }
 
 type jobEventDTO struct {
@@ -39,7 +40,7 @@ type jobEventDTO struct {
 func toJobEventDTO(s *extract.Snapshot) jobEventDTO {
 	d := jobEventDTO{Status: s.Status, Attempts: s.Attempts, ProgressSec: s.ProgressSec, Total: s.Total, FailureReason: s.FailureReason, Candidates: make([]candidateEventDTO, 0, len(s.Candidates))}
 	for _, c := range s.Candidates {
-		d.Candidates = append(d.Candidates, candidateEventDTO{Fields: c.Fields, Closed: c.Closed, Sec: c.Sec})
+		d.Candidates = append(d.Candidates, candidateEventDTO{Fields: c.Fields, Closed: c.Closed, Sec: c.Sec, BBox: c.BBox})
 	}
 	return d
 }
