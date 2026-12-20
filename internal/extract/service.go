@@ -34,6 +34,11 @@ const CancelledReason = "操作者により中止されました"
 // Vertex AI（gemini-4-hydrogen）が対応する画像の形式。素材の API は gif も受け付けるが、抽出はできない。
 var supportedImage = map[string]bool{"image/png": true, "image/jpeg": true, "image/webp": true}
 
+type cancelRegistry struct {
+	mu      sync.Mutex
+	running map[uint64]context.CancelFunc
+}
+
 // Service は抽出ジョブの作成・参照・再試行（HTTP から呼ぶ側）。実行はワーカー（Worker）が行う。
 type Service struct {
 	Conns   *db.Conns
@@ -48,39 +53,43 @@ type Service struct {
 	DailyLimit    int
 	MaxInputBytes int64
 
-	now  func() time.Time
-	wake chan struct{}
-
-	cancelMu sync.Mutex
-	running  map[uint64]context.CancelFunc
+	now     func() time.Time
+	wake    chan struct{}
+	cancels *cancelRegistry
 }
 
 // NewService は時計と起床チャネルを初期化した Service を返す。
 func NewService(s Service) *Service {
 	s.wake = make(chan struct{}, 1)
-	s.running = map[uint64]context.CancelFunc{}
+	s.cancels = &cancelRegistry{running: map[uint64]context.CancelFunc{}}
 	return &s
 }
 
 func (s *Service) registerCancel(id uint64, fn context.CancelFunc) {
-	s.cancelMu.Lock()
-	if s.running == nil {
-		s.running = map[uint64]context.CancelFunc{}
+	if s.cancels == nil {
+		return
 	}
-	s.running[id] = fn
-	s.cancelMu.Unlock()
+	s.cancels.mu.Lock()
+	s.cancels.running[id] = fn
+	s.cancels.mu.Unlock()
 }
 
 func (s *Service) unregisterCancel(id uint64) {
-	s.cancelMu.Lock()
-	delete(s.running, id)
-	s.cancelMu.Unlock()
+	if s.cancels == nil {
+		return
+	}
+	s.cancels.mu.Lock()
+	delete(s.cancels.running, id)
+	s.cancels.mu.Unlock()
 }
 
 func (s *Service) cancelRunning(id uint64) {
-	s.cancelMu.Lock()
-	fn := s.running[id]
-	s.cancelMu.Unlock()
+	if s.cancels == nil {
+		return
+	}
+	s.cancels.mu.Lock()
+	fn := s.cancels.running[id]
+	s.cancels.mu.Unlock()
 	if fn != nil {
 		fn()
 	}
