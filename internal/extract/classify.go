@@ -87,7 +87,7 @@ func ClassifyPrompt(filename string) string {
 			}
 			fields = append(fields, f.Label)
 		}
-		b.WriteString(fmt.Sprintf("- %s: %s（主な項目: %s）\n", r.Name, r.Label, strings.Join(fields, "・")))
+		fmt.Fprintf(&b, "- %s: %s（主な項目: %s）\n", r.Name, r.Label, strings.Join(fields, "・"))
 	}
 	if fn := strings.TrimSpace(filename); fn != "" {
 		b.WriteString("\n参考ファイル名: " + truncate(fn, 120) + "\n")
