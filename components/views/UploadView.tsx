@@ -1,9 +1,13 @@
 "use client";
 
+import { ScanSearch } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 import { JobsTable } from "@/components/extract/JobsTable";
+import { ExtractReaderModal } from "@/components/extract/reader/ExtractReaderModal";
 import { UploadForm } from "@/components/extract/UploadForm";
 import { ApiErrorState } from "@/components/ui/ApiErrorState";
+import { Button } from "@/components/ui/Button";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { Grid, Stack } from "@/components/ui/Layout";
 import { LoadingState } from "@/components/ui/LoadingState";
@@ -17,9 +21,21 @@ const TABLE_OPTIONS = TABLES.map((t) => ({ key: t.key, label: t.label }));
 
 export function UploadView() {
   const recent = useJobList(RECENT);
+  const [readerOpen, setReaderOpen] = useState(false);
   return (
     <Stack gap="lg">
-      <PageHeader eyebrow="EXTRACT" emoji="📷" title="素材アップロード" description="ゲームの画像・動画をアップロードし、Vertex AI でデータ候補を抽出します。結果は承認待ちに入り、承認するまで本番 DB には反映されません。" />
+      <PageHeader
+        eyebrow="EXTRACT"
+        emoji="📷"
+        title="素材アップロード"
+        description="ゲームの画像・動画をアップロードし、Vertex AI でデータ候補を抽出します。結果は承認待ちに入り、承認するまで本番 DB には反映されません。"
+        actions={
+          <Button variant="brand" leadingIcon={<ScanSearch size={16} />} onClick={() => setReaderOpen(true)}>
+            動画・画像から読み取る
+          </Button>
+        }
+      />
+      <ExtractReaderModal open={readerOpen} onClose={() => setReaderOpen(false)} />
       <Grid variant="two">
         <Card>
           <CardHeader title="素材を選ぶ" />

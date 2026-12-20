@@ -373,6 +373,28 @@ export function createHandlers(store: MockStore = createMockStore(), base: strin
     }),
 
     // ---- 抽出ジョブ（Vertex AI の代わりに、画面から作ったジョブを少しずつ進める） ----
+    http.post(url("/extraction/classify"), async ({ request }) => {
+      const b = (await request.json().catch(() => null)) as { frames?: unknown; filename?: unknown } | null;
+      if (!b || !Array.isArray(b.frames) || b.frames.length === 0 || b.frames.length > 3) {
+        return apiError(422, "validation_failed", "入力に誤りがあります", [{ field: "frames", message: "代表フレームは 1〜3 枚で指定してください" }]);
+      }
+      const name = typeof b.filename === "string" ? b.filename.toLowerCase() : "";
+      const guess: TableKey = name.includes("weapon") || name.includes("武器")
+        ? "weapon"
+        : name.includes("monster") || name.includes("モンスター")
+          ? "monster"
+          : name.includes("skill") || name.includes("スキル")
+            ? "skill"
+            : name.includes("item") || name.includes("アイテム")
+              ? "item"
+              : "armor";
+      const def = getTableDef(guess)!;
+      return HttpResponse.json({
+        resource: def.key,
+        confidence: "high",
+        reason: `${def.label}の詳細画面と判定しました（モック）`,
+      });
+    }),
     http.get(url("/extraction/jobs"), ({ request }) => {
       const u = new URL(request.url);
       store.jobs.forEach(advance);
@@ -424,21 +446,25 @@ export function createHandlers(store: MockStore = createMockStore(), base: strin
           advance(job); // 待機 → 抽出中
           const def = getTableDef(job.resource)!;
           const cands = [sampleCandidate(def, 1, false), sampleCandidate(def, 2, false)];
-          const shown: { fields: Record<string, FieldValue>; closed: boolean; sec: number }[] = [];
+          const shown: { fields: Record<string, FieldValue>; closed: boolean; sec: number; bbox: [number, number, number, number] }[] = [];
+          const isFailed = () => job.status === "failed";
           for (const [ci, cand] of cands.entries()) {
-            shown.push({ fields: {}, closed: false, sec: ci * 6.4 + 1.2 });
+            if (isFailed()) break;
+            shown.push({ fields: {}, closed: false, sec: ci * 6.4 + 1.2, bbox: [80, 560, 920, 950] });
             send("progress", snapshot(job, structuredClone(shown), null));
             for (const f of def.fields) {
               if (cand[f.key] === undefined) continue;
               await new Promise((r) => setTimeout(r, opts.streamDelayMs ?? MOCK_STREAM_DELAY_MS));
+              if (isFailed()) break;
               shown[ci]!.fields[f.key] = cand[f.key]!;
               send("progress", snapshot(job, structuredClone(shown), shown[ci]!.sec));
             }
+            if (isFailed()) break;
             shown[ci]!.closed = true;
             if (ci === 0 && store.simulated.get(job.id)?.fail) break; // 失敗するジョブは、1 件目の途中で止まる
           }
-          advance(job); // 抽出中 → 抽出済み（または失敗）
-          send(job.status === "failed" ? "failed" : "done", snapshot(job, [], null));
+          if (!isFailed()) advance(job); // 抽出中 → 抽出済み（または失敗）
+          send(isFailed() ? "failed" : "done", snapshot(job, [], null));
           controller.close();
         },
       });
@@ -450,6 +476,15 @@ export function createHandlers(store: MockStore = createMockStore(), base: strin
       if (job.status !== "failed") return apiError(409, "conflict", `conflict: status is ${job.status}（再試行できるのは失敗したジョブだけです）`);
       Object.assign(job, { status: "uploaded", failureReason: null, finishedAt: null });
       store.simulated.set(job.id, { reads: 0, fail: false });
+      return HttpResponse.json(jobView(job));
+    }),
+    http.post(url("/extraction/jobs/:id/cancel"), ({ params }) => {
+      const job = store.jobs.find((j) => j.id === Number(params.id));
+      if (!job) return notFound();
+      if (job.status !== "uploaded" && job.status !== "extracting") {
+        return apiError(409, "conflict", `conflict: status is ${job.status}（中止できるのは待機中・抽出中のジョブだけです）`);
+      }
+      Object.assign(job, { status: "failed", failureReason: "操作者により中止されました", finishedAt: now() });
       return HttpResponse.json(jobView(job));
     }),
 

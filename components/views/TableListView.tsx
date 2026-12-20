@@ -1,13 +1,15 @@
 "use client";
 
-import { Plus } from "lucide-react";
+import { Plus, ScanSearch } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 import { RecordToolbar } from "@/components/data/RecordToolbar";
+import { ExtractReaderModal } from "@/components/extract/reader/ExtractReaderModal";
 import { ApiErrorState } from "@/components/ui/ApiErrorState";
 import { Badge } from "@/components/ui/Badge";
-import { ButtonLink } from "@/components/ui/Button";
+import { Button, ButtonLink } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { Stack, Text } from "@/components/ui/Layout";
+import { Cluster, Stack, Text } from "@/components/ui/Layout";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Pagination } from "@/components/ui/Pagination";
@@ -34,6 +36,7 @@ interface Props {
 
 export function TableListView({ table, q, includeDeleted, filters, page, search }: Props) {
   const def = getTableDef(table)!;
+  const [readerOpen, setReaderOpen] = useState(false);
   const selectFields = def.fields.filter((f) => f.type === "select" && f.list);
   const active = Object.fromEntries(Object.entries(filters).filter(([, v]) => v));
   const hasFilter = Boolean(q || includeDeleted || Object.keys(active).length);
@@ -71,8 +74,18 @@ export function TableListView({ table, q, includeDeleted, filters, page, search 
         title={def.label}
         description={def.description}
         breadcrumbs={[{ label: "データ管理", href: "/data" }, { label: def.label }]}
-        actions={<ButtonLink variant="brand" href={`/data/${table}/new`} leadingIcon={<Plus size={16} />}>新規作成</ButtonLink>}
+        actions={
+          <Cluster>
+            <Button variant="secondary" leadingIcon={<ScanSearch size={16} />} onClick={() => setReaderOpen(true)}>
+              素材から読み取る
+            </Button>
+            <ButtonLink variant="brand" href={`/data/${table}/new`} leadingIcon={<Plus size={16} />}>
+              新規作成
+            </ButtonLink>
+          </Cluster>
+        }
       />
+      <ExtractReaderModal open={readerOpen} onClose={() => setReaderOpen(false)} fallbackResource={table} />
       <Card flush>
         <RecordToolbar label={def.label} clearHref={`/data/${table}`} q={q} includeDeleted={includeDeleted} selectFields={selectFields} selected={filters} hasFilter={hasFilter} />
         {listed.isError ? (

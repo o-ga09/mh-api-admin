@@ -1,13 +1,16 @@
 package httpapi
 
 import (
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/labstack/echo/v5"
 
 	"github.com/o-ga09/mh-api-admin/internal/extract"
+	"github.com/o-ga09/mh-api-admin/internal/model"
 	"github.com/o-ga09/mh-api-admin/internal/repository"
 	"github.com/o-ga09/mh-api-admin/internal/service"
 )
@@ -168,4 +171,57 @@ func (s *Server) RetryExtractionJob(c *echo.Context) error {
 		return err
 	}
 	return c.JSON(http.StatusOK, toJobDTO(*v))
+}
+
+// CancelExtractionJob は待機中または抽出中のジョブを中止する（途中候補は破棄）。既に終了していれば 409。
+func (s *Server) CancelExtractionJob(c *echo.Context) error {
+	var p IDParam
+	if err := bind(c, &p); err != nil {
+		return err
+	}
+	v, err := s.Extract.Cancel(c.Request().Context(), p.ID)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, toJobDTO(*v))
+}
+
+// ---- 種別自動判定（軽量フレーム） ----
+
+type classifyFrameParam struct {
+	ContentType string `json:"contentType" validate:"required,max=100"`
+	Data        string `json:"data" validate:"required"`
+}
+
+type classifyParams struct {
+	Frames   []classifyFrameParam `json:"frames" validate:"required,min=1,max=3,dive"`
+	Filename string               `json:"filename" validate:"max=255"`
+}
+
+type classifyDTO struct {
+	Resource   string `json:"resource"`
+	Confidence string `json:"confidence"`
+	Reason     string `json:"reason"`
+}
+
+// ClassifyExtractionMedia は動画の代表フレームまたは縮小画像（1〜3 枚・base64）から、
+// 最も当てはまるデータ種別（resource）を高速に自動判定する。Vertex AI が未設定なら 503。
+func (s *Server) ClassifyExtractionMedia(c *echo.Context) error {
+	var p classifyParams
+	if err := bind(c, &p); err != nil {
+		return err
+	}
+	frames := make([]extract.Frame, 0, len(p.Frames))
+	for i, f := range p.Frames {
+		raw, err := base64.StdEncoding.DecodeString(f.Data)
+		if err != nil {
+			return &service.ValidationError{Fields: []model.FieldError{{Field: fmt.Sprintf("frames[%d].data", i), Message: "base64 の形式が不正です"}}}
+		}
+		frames = append(frames, extract.Frame{ContentType: f.ContentType, Data: raw})
+	}
+	res, err := s.Extract.Classify(c.Request().Context(), frames, p.Filename)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, classifyDTO{Resource: res.Resource, Confidence: res.Confidence, Reason: res.Reason})
 }

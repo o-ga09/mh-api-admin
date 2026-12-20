@@ -148,12 +148,14 @@ export const ExtractionJobSchema = z.object({
 
 export const ExtractionJobPageSchema = pageOf(ExtractionJobSchema);
 
+export const BBoxSchema = z.tuple([z.number(), z.number(), z.number(), z.number()]);
+
 /** 抽出ジョブの SSE（`GET /extraction/jobs/{id}/events`）の data。変化があるたびにその時点の全状態が届く */
 export const JobEventSchema = z.object({
   status: z.enum(["uploaded", "extracting", "extracted", "failed"]),
   attempts: z.number().int(),
   progressSec: nullable(z.number()),
-  candidates: z.array(z.object({ fields: z.record(z.string(), z.unknown()), closed: z.boolean(), sec: nullable(z.number()) })),
+  candidates: z.array(z.object({ fields: z.record(z.string(), z.unknown()), closed: z.boolean(), sec: nullable(z.number()), bbox: nullable(BBoxSchema) })),
   total: z.number().int(),
   failureReason: nullable(z.string()),
 });
@@ -169,6 +171,13 @@ export const UploadUrlSchema = z.object({
 
 export const ViewUrlSchema = z.object({ media: MediaSchema, url: z.string(), expiresAt: z.string() });
 
+/** POST /extraction/classify の応答（代表フレームからの種別自動判定） */
+export const ClassificationSchema = z.object({
+  resource: z.string(),
+  confidence: z.enum(["high", "medium", "low"]),
+  reason: z.string(),
+});
+
 export type RecordDto = z.infer<typeof RecordSchema>;
 export type RecordPageDto = z.infer<typeof RecordPageSchema>;
 export type StagingItemDto = z.infer<typeof StagingItemSchema>;
@@ -181,3 +190,4 @@ export type ExtractionJobDto = z.infer<typeof ExtractionJobSchema>;
 export type ExtractionJobPageDto = z.infer<typeof ExtractionJobPageSchema>;
 export type UploadUrlDto = z.infer<typeof UploadUrlSchema>;
 export type ViewUrlDto = z.infer<typeof ViewUrlSchema>;
+export type ClassificationDto = z.infer<typeof ClassificationSchema>;

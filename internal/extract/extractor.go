@@ -19,11 +19,15 @@ type Media struct {
 }
 
 // Input は 1 回の抽出の入力。Schema は出力の JSON スキーマ（JSON Schema の部分集合。SchemaFor が作る）。
+// ExtraMedia は複数フレームを同時に渡す場合（種別自動判定など）に使う。
+// ThinkingLevel が空でないときは、クライアント既定の思考レベルを上書きする。
 type Input struct {
-	Instruction string
-	Prompt      string
-	Schema      map[string]any
-	Media       Media
+	Instruction   string
+	Prompt        string
+	Schema        map[string]any
+	Media         Media
+	ExtraMedia    []Media
+	ThinkingLevel string
 }
 
 // Usage は使用量（費用の目安）。取れなければ 0。

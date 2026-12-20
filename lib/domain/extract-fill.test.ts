@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { JobEvent } from "../api/schemas.ts";
-import { bindStaging, editField, emptyFill, foldEvent, formatTimecode } from "./extract-fill.ts";
+import type { JobEvent, StagingItemDto } from "../api/schemas.ts";
+import { activeCandidates, bindStaging, bindStagingItems, editField, emptyFill, foldEvent, formatPreciseTimecode, formatShortTime, formatTimecode, setCandidateExcluded, summarizeCandidate } from "./extract-fill.ts";
+import { getTableDef } from "./schema.ts";
 import type { FieldDef } from "./types.ts";
 
 const fields: FieldDef[] = [
@@ -10,7 +11,7 @@ const fields: FieldDef[] = [
 ];
 
 const ev = (over: Partial<JobEvent> & Pick<JobEvent, "candidates">): JobEvent => ({ status: "extracting", attempts: 1, progressSec: null, total: 0, failureReason: null, ...over });
-const cand = (f: Record<string, unknown>, closed = false, sec: number | null = null) => ({ fields: f, closed, sec });
+const cand = (f: Record<string, unknown>, closed = false, sec: number | null = null, bbox: [number, number, number, number] | null = null) => ({ fields: f, closed, sec, bbox });
 
 test("foldEvent: fills closed fields in the order they arrive and marks the live one", () => {
   let s = foldEvent(emptyFill(), ev({ candidates: [cand({ name: "リオレウス" })] }), fields);
@@ -70,4 +71,69 @@ test("formatTimecode", () => {
   assert.equal(formatTimecode(null), "0:00.0");
   assert.equal(formatTimecode(4.335), "0:04.3");
   assert.equal(formatTimecode(65.25, 125.5), "1:05.3 / 2:05.5");
+  assert.equal(formatPreciseTimecode(11.475), "0:11.475");
+  assert.equal(formatShortTime(72.9), "1:12");
+});
+
+test("setCandidateExcluded and activeCandidates preserve original indices", () => {
+  let s = foldEvent(emptyFill(), ev({ candidates: [cand({ name: "a" }, true), cand({ name: "b" }, true), cand({ name: "c" }, true)] }), fields);
+  s = setCandidateExcluded(s, 1, true);
+  assert.deepEqual(
+    activeCandidates(s).map((x) => [x.index, x.candidate.values.name]),
+    [
+      [0, "a"],
+      [2, "c"],
+    ],
+  );
+  // 除外しても配列長が変わらないため bindStaging の位置がずれない
+  s = bindStaging(s, [101, 102, 103]);
+  assert.deepEqual(
+    s.candidates.map((c) => [c.stagingId, Boolean(c.excluded)]),
+    [
+      [101, false],
+      [102, true],
+      [103, false],
+    ],
+  );
+});
+
+test("bindStagingItems fills missing candidates from staging payload while preserving touched fields", () => {
+  let s = editField(emptyFill(), 0, "name", "手修正");
+  const item = (id: number, payload: Record<string, unknown>): StagingItemDto => ({
+    id,
+    jobId: "1",
+    mediaId: 1,
+    resource: "armor",
+    operation: "create",
+    targetId: null,
+    extracted: payload,
+    corrected: null,
+    payload,
+    validationErrors: [],
+    status: "pending",
+    rejectReason: null,
+    reviewedBy: null,
+    reviewedAt: null,
+    appliedId: null,
+    createdAt: "2026-12-20T00:00:00Z",
+  });
+  s = bindStagingItems(s, [item(20, { name: "候補2", rare: 7 }), item(10, { name: "候補1", rare: 8 })], fields);
+  assert.equal(s.candidates.length, 2);
+  assert.equal(s.candidates[0]!.stagingId, 10);
+  assert.equal(s.candidates[0]!.values.name, "手修正");
+  assert.equal(s.candidates[0]!.values.rare, "8");
+  assert.equal(s.candidates[1]!.stagingId, 20);
+  assert.equal(s.candidates[1]!.values.name, "候補2");
+});
+
+test("summarizeCandidate extracts title, chips, and validation error count from TableDef", () => {
+  const armor = getTableDef("armor")!;
+  const summary = summarizeCandidate({ values: { name: "レウスヘルムα", slot: "頭", defense: "62" }, touched: { name: true }, closed: true, sec: 4.2, stagingId: 1 }, armor);
+  assert.equal(summary.title, "レウスヘルムα");
+  assert.deepEqual(
+    summary.chips.map((c) => `${c.label}:${c.value}`),
+    ["スロット:頭", "防御力:62"],
+  );
+  assert.equal(summary.errorCount, 1); // armor_id が必須だが空
+  assert.equal(summary.edited, true);
 });

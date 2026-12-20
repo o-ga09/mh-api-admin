@@ -160,7 +160,14 @@ func (w *Worker) runJob(ctx context.Context, id uint64) {
 		return
 	}
 
-	stopBeat := w.heartbeat(ctx, id)
+	jobCtx, cancelJob := context.WithCancel(ctx)
+	w.Svc.registerCancel(id, cancelJob)
+	defer func() {
+		w.Svc.unregisterCancel(id)
+		cancelJob()
+	}()
+
+	stopBeat := w.heartbeat(jobCtx, id)
 	defer stopBeat()
 
 	var (
@@ -168,14 +175,21 @@ func (w *Worker) runJob(ctx context.Context, id uint64) {
 		failure *Failure
 	)
 	for attempt := 1; ; attempt++ {
-		out, failure = w.attempt(ctx, job)
-		if failure == nil || ctx.Err() != nil || !failure.Retryable || attempt >= max(w.Opts.MaxAttempts, 1) {
+		out, failure = w.attempt(jobCtx, job)
+		if failure == nil || jobCtx.Err() != nil || !failure.Retryable || attempt >= max(w.Opts.MaxAttempts, 1) {
 			break
 		}
 		log.Warn("extract: attempt failed; will retry", slog.Int("attempt", attempt), slog.Any("err", failure))
-		if err := w.wait(ctx, w.Opts.RetryBackoff<<(attempt-1)); err != nil {
+		if err := w.wait(jobCtx, w.Opts.RetryBackoff<<(attempt-1)); err != nil {
 			break
 		}
+	}
+
+	// 操作者による中止（親 ctx は生きているが jobCtx だけキャンセルされた）は、
+	// Service.Cancel 側で既に DB を failed に確定しているため、再キューせず途中結果を捨てる。
+	if ctx.Err() == nil && jobCtx.Err() != nil {
+		log.Info("extract: job cancelled by operator")
+		return
 	}
 
 	// 終了に巻き込まれたときは、失敗にせず待機に戻す（次の起動で再実行される）。
@@ -309,7 +323,7 @@ func (w *Worker) attempt(ctx context.Context, job *model.ExtractionJob) (*runRes
 		note = *job.Note
 	}
 	req := Input{
-		Instruction: Instruction(res), Prompt: Prompt(res, note), Schema: SchemaFor(res),
+		Instruction: Instruction(res) + BBoxInstruction, Prompt: Prompt(res, note), Schema: WithBBox(SchemaFor(res)),
 		Media: Media{Kind: asset.Kind, ContentType: asset.ContentType, Data: data},
 	}
 	if asset.Kind == model.MediaVideo {

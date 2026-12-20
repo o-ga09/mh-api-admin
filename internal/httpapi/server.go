@@ -102,11 +102,13 @@ func (s *Server) Routes() []Route {
 		{"GET", "/media", s.ListMedia, nil},
 		{"POST", "/media/upload-url", s.IssueUploadURL, nil},
 		{"GET", "/media/{id}/url", s.IssueViewURL, []string{"id"}},
+		{"POST", "/extraction/classify", s.ClassifyExtractionMedia, nil},
 		{"GET", "/extraction/jobs", s.ListExtractionJobs, nil},
 		{"POST", "/extraction/jobs", s.CreateExtractionJob, nil},
 		{"GET", "/extraction/jobs/{id}", s.GetExtractionJob, []string{"id"}},
 		{"GET", "/extraction/jobs/{id}/events", s.StreamExtractionJob, []string{"id"}},
 		{"POST", "/extraction/jobs/{id}/retry", s.RetryExtractionJob, []string{"id"}},
+		{"POST", "/extraction/jobs/{id}/cancel", s.CancelExtractionJob, []string{"id"}},
 		{"GET", "/audit", s.ListAudit, nil},
 	}
 }

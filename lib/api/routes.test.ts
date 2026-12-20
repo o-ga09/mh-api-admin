@@ -55,5 +55,5 @@ test("app/api/proxy の route.ts が OpenAPI のエンドポイントと一致�
 });
 
 test("OpenAPI のエンドポイントを読み取れている", () => {
-  assert.equal(openapiEndpoints().size, 24);
+  assert.equal(openapiEndpoints().size, 26);
 });

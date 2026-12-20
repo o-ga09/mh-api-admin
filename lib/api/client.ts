@@ -4,6 +4,7 @@ import {
   ApiErrorBody,
   ApproveBatchSchema,
   AuditPageSchema,
+  ClassificationSchema,
   ExtractionJobPageSchema,
   ExtractionJobSchema,
   HealthSchema,
@@ -83,6 +84,17 @@ export interface CreateJobInput {
   mediaId: number;
   resource: string;
   note?: string;
+}
+
+export interface ClassifyFrameInput {
+  contentType: string;
+  /** base64 エンコード済みの画像データ */
+  data: string;
+}
+
+export interface ClassifyMediaInput {
+  frames: ClassifyFrameInput[];
+  filename?: string;
 }
 
 export interface UploadUrlInput {
@@ -198,6 +210,9 @@ export class AdminApiClient {
   }
 
   // ---- 抽出ジョブ（Vertex AI） ----
+  classifyMedia(input: ClassifyMediaInput) {
+    return this.request("POST /extraction/classify", ClassificationSchema, "/extraction/classify", jsonInit("POST", input));
+  }
   listJobs(p: ListJobsParams = {}) {
     return this.request("GET /extraction/jobs", ExtractionJobPageSchema, `/extraction/jobs${query({ ...p })}`);
   }
@@ -209,6 +224,9 @@ export class AdminApiClient {
   }
   retryJob(id: number) {
     return this.request(`POST /extraction/jobs/${id}/retry`, ExtractionJobSchema, `/extraction/jobs/${seg(id)}/retry`, { method: "POST" });
+  }
+  cancelJob(id: number) {
+    return this.request(`POST /extraction/jobs/${id}/cancel`, ExtractionJobSchema, `/extraction/jobs/${seg(id)}/cancel`, { method: "POST" });
   }
 
   // ---- 素材（R2 の署名付き URL） ----

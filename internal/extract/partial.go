@@ -10,12 +10,18 @@ import (
 // 候補の項目ではないので、登録する候補からは取り除く（marshalCandidate）。
 const TimestampField = "timestampSec"
 
+// BBoxField は各候補の対象パネル領域（[ymin, xmin, ymax, xmax]、0〜1000 の正規化座標）のキー。
+// 候補の項目ではないので、登録する候補からは取り除く。
+const BBoxField = "bbox"
+
 // PartialCandidate はストリーミング中の出力から読み取れた候補。Fields は値が閉じた（確定した）項目だけ。
 // Closed は候補のオブジェクト自体が閉じたこと。Sec は動画内の位置（秒）で、まだ出ていなければ nil。
+// BBox は対象領域の正規化座標 [ymin, xmin, ymax, xmax]（0〜1000）。未出力・不正値は nil。
 type PartialCandidate struct {
 	Fields map[string]any `json:"fields"`
 	Closed bool           `json:"closed"`
 	Sec    *float64       `json:"sec"`
+	BBox   *[4]int        `json:"bbox,omitempty"`
 }
 
 // ParsePartial は途中までの出力（{"candidates":[{...},{...）から、確定した項目を読む。
@@ -74,7 +80,7 @@ func ParsePartial(text string) []PartialCandidate {
 	}
 }
 
-// finishPartial は動画内の位置のキーを候補の項目から外して Sec にする。
+// finishPartial は動画内の位置と bbox のキーを候補の項目から外して専用フィールドへ移す。
 func finishPartial(c PartialCandidate) PartialCandidate {
 	if v, ok := c.Fields[TimestampField]; ok {
 		delete(c.Fields, TimestampField)
@@ -82,6 +88,12 @@ func finishPartial(c PartialCandidate) PartialCandidate {
 			if f, err := n.Float64(); err == nil {
 				c.Sec = &f
 			}
+		}
+	}
+	if v, ok := c.Fields[BBoxField]; ok {
+		delete(c.Fields, BBoxField)
+		if b, ok := v.([4]int); ok {
+			c.BBox = &b
 		}
 	}
 	return c
@@ -132,7 +144,7 @@ func (s *scanner) readString() (string, bool) {
 	return "", false
 }
 
-// readValue は閉じた値（文字列・数値・真偽値・null）を読む。入れ子の値は、このスキーマには無いので読まない。
+// readValue は閉じた値（文字列・数値・真偽値・null・bbox 用の 4 要素整数配列）を読む。
 // 数値は、後ろに区切り（, } 空白）が見えてから確定する（123 まで見えても 1234 かもしれない）。
 func (s *scanner) readValue() (any, bool) {
 	if s.eof() {
@@ -141,6 +153,9 @@ func (s *scanner) readValue() (any, bool) {
 	if s.peek() == '"' {
 		v, ok := s.readString()
 		return v, ok
+	}
+	if s.peek() == '[' {
+		return s.readArray()
 	}
 	end := s.pos
 	for end < len(s.src) && strings.IndexByte(",} \t\r\n]", s.src[end]) < 0 {
@@ -162,4 +177,43 @@ func (s *scanner) readValue() (any, bool) {
 		return v, true
 	}
 	return nil, false
+}
+
+// readArray は閉じた 1 次元配列を読む（bbox などの用途）。閉じていなければ pos を動かさず false。
+// 4 要素の有効な正規化座標 [ymin, xmin, ymax, xmax]（0〜1000）なら [4]int を返し、それ以外の閉じた配列は nil として読み飛ばす。
+func (s *scanner) readArray() (any, bool) {
+	if s.eof() || s.peek() != '[' {
+		return nil, false
+	}
+	end := strings.IndexByte(s.src[s.pos:], ']')
+	if end < 0 {
+		return nil, false
+	}
+	raw := s.src[s.pos : s.pos+end+1]
+	var nums []int
+	if err := json.Unmarshal([]byte(raw), &nums); err == nil {
+		s.pos += end + 1
+		if box, ok := normalizeBBox(nums); ok {
+			return box, true
+		}
+		return nil, true
+	}
+	// 整数配列以外の閉じた配列でも後続フィールドを読めるよう、JSON として妥当なら読み飛ばす
+	var anyArr []any
+	if err := json.Unmarshal([]byte(raw), &anyArr); err != nil {
+		return nil, false
+	}
+	s.pos += end + 1
+	return nil, true
+}
+
+func normalizeBBox(nums []int) ([4]int, bool) {
+	if len(nums) != 4 {
+		return [4]int{}, false
+	}
+	ymin, xmin, ymax, xmax := nums[0], nums[1], nums[2], nums[3]
+	if ymin < 0 || xmin < 0 || ymax > 1000 || xmax > 1000 || ymin >= ymax || xmin >= xmax {
+		return [4]int{}, false
+	}
+	return [4]int{ymin, xmin, ymax, xmax}, true
 }

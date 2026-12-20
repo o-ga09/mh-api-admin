@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -27,8 +28,16 @@ const maxNoteRunes = 500
 // 再試行の繰り返しで費用が膨らまないよう、回数に上限を置く。
 const maxRuns = 5
 
+// CancelledReason は操作者の中止 API でジョブを停止したときの failure_reason。
+const CancelledReason = "操作者により中止されました"
+
 // Vertex AI（gemini-4-hydrogen）が対応する画像の形式。素材の API は gif も受け付けるが、抽出はできない。
 var supportedImage = map[string]bool{"image/png": true, "image/jpeg": true, "image/webp": true}
+
+type cancelRegistry struct {
+	mu      sync.Mutex
+	running map[uint64]context.CancelFunc
+}
 
 // Service は抽出ジョブの作成・参照・再試行（HTTP から呼ぶ側）。実行はワーカー（Worker）が行う。
 type Service struct {
@@ -44,14 +53,46 @@ type Service struct {
 	DailyLimit    int
 	MaxInputBytes int64
 
-	now  func() time.Time
-	wake chan struct{}
+	now     func() time.Time
+	wake    chan struct{}
+	cancels *cancelRegistry
 }
 
 // NewService は時計と起床チャネルを初期化した Service を返す。
 func NewService(s Service) *Service {
 	s.wake = make(chan struct{}, 1)
+	s.cancels = &cancelRegistry{running: map[uint64]context.CancelFunc{}}
 	return &s
+}
+
+func (s *Service) registerCancel(id uint64, fn context.CancelFunc) {
+	if s.cancels == nil {
+		return
+	}
+	s.cancels.mu.Lock()
+	s.cancels.running[id] = fn
+	s.cancels.mu.Unlock()
+}
+
+func (s *Service) unregisterCancel(id uint64) {
+	if s.cancels == nil {
+		return
+	}
+	s.cancels.mu.Lock()
+	delete(s.cancels.running, id)
+	s.cancels.mu.Unlock()
+}
+
+func (s *Service) cancelRunning(id uint64) {
+	if s.cancels == nil {
+		return
+	}
+	s.cancels.mu.Lock()
+	fn := s.cancels.running[id]
+	s.cancels.mu.Unlock()
+	if fn != nil {
+		fn()
+	}
 }
 
 // SetClock はテスト用に時刻を差し替える。
@@ -281,6 +322,41 @@ func (s *Service) Retry(ctx context.Context, id uint64) (*JobView, error) {
 		return nil, err
 	}
 	s.notify()
+	return s.view(s.Conns.Write.WithContext(ctx), out)
+}
+
+// Cancel は待機中または抽出中のジョブを中止する（途中候補は破棄し、status=failed にする）。
+// 既に完了・失敗済みのジョブは ErrConflict。
+func (s *Service) Cancel(ctx context.Context, id uint64) (*JobView, error) {
+	if _, ok := audit.ActorFrom(ctx); !ok {
+		return nil, service.ErrNoActor
+	}
+	var out *model.ExtractionJob
+	err := s.Conns.Write.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		job, err := s.Jobs.GetForUpdate(tx, id)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return service.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if job.Status != model.JobUploaded && job.Status != model.JobExtracting {
+			return fmt.Errorf("%w: status is %s（中止できるのは待機中・抽出中のジョブだけです）", service.ErrConflict, job.Status)
+		}
+		ok, err := s.Jobs.Cancel(tx, id, CancelledReason, s.clock())
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return service.ErrConflict
+		}
+		out, err = s.Jobs.Get(tx, id)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.cancelRunning(id)
 	return s.view(s.Conns.Write.WithContext(ctx), out)
 }
 

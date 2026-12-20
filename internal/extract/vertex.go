@@ -53,13 +53,20 @@ func (v *Vertex) request(in Input) ([]*genai.Content, *genai.GenerateContentConf
 		ResponseMIMEType:   "application/json",
 		ResponseJsonSchema: in.Schema,
 	}
-	if lvl := thinkingLevel(v.cfg.ThinkingLevel); lvl != "" {
+	lvlStr := in.ThinkingLevel
+	if lvlStr == "" {
+		lvlStr = v.cfg.ThinkingLevel
+	}
+	if lvl := thinkingLevel(lvlStr); lvl != "" {
 		cfg.ThinkingConfig = &genai.ThinkingConfig{ThinkingLevel: lvl}
 	}
-	contents := []*genai.Content{genai.NewContentFromParts([]*genai.Part{
-		genai.NewPartFromBytes(in.Media.Data, in.Media.ContentType),
-		genai.NewPartFromText(in.Prompt),
-	}, genai.RoleUser)}
+	parts := make([]*genai.Part, 0, 2+len(in.ExtraMedia))
+	parts = append(parts, genai.NewPartFromBytes(in.Media.Data, in.Media.ContentType))
+	for _, m := range in.ExtraMedia {
+		parts = append(parts, genai.NewPartFromBytes(m.Data, m.ContentType))
+	}
+	parts = append(parts, genai.NewPartFromText(in.Prompt))
+	contents := []*genai.Content{genai.NewContentFromParts(parts, genai.RoleUser)}
 	return contents, cfg
 }
 
